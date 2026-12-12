@@ -30,7 +30,9 @@ public class LocalOnlyFilter extends OncePerRequestFilter {
   protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
       throws ServletException, IOException {
     String host = req.getHeader("Host");
-    if (host == null || !hosts.contains(host.toLowerCase(Locale.ROOT))) {
+    // Sondas y metricas (solo lectura, sin datos de negocio): nginx solo reenvia /api/, asi que no son publicas.
+    boolean actuator = req.getRequestURI().startsWith("/actuator/") && SAFE.contains(req.getMethod());
+    if (!actuator && (host == null || !hosts.contains(host.toLowerCase(Locale.ROOT)))) {
       deny(res, "FORBIDDEN_HOST", "Host no permitido");
       return;
     }

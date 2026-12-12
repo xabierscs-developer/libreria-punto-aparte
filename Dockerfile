@@ -1,15 +1,8 @@
-FROM node:22-bookworm-slim AS frontend
-WORKDIR /workspace/frontend
-COPY frontend/package*.json ./
-RUN npm ci
-COPY frontend/ ./
-RUN npm test && npm run build
-
 FROM maven:3.9-eclipse-temurin-21 AS backend
 WORKDIR /workspace
 COPY backend/pom.xml ./pom.xml
+COPY backend/openapi-generator-config.json ./openapi-generator-config.json
 COPY backend/src ./src
-COPY --from=frontend /workspace/backend/src/main/resources/static ./src/main/resources/static
 RUN mvn -B package -DskipTests
 
 FROM backend AS test
@@ -23,6 +16,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends mysql-client cu
 WORKDIR /app
 COPY --from=backend /workspace/target/papeleria-1.0.0.jar app.jar
 USER papeleria
+ENV SPRING_PROFILES_ACTIVE=prod \
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
+VOLUME /backups
 EXPOSE 8080
-HEALTHCHECK --interval=30s --start-period=60s --timeout=5s --retries=3 CMD curl -fsS http://localhost:8080/actuator/health || exit 1
+HEALTHCHECK --interval=30s --start-period=60s --timeout=5s --retries=3 CMD curl -fsS http://localhost:8080/actuator/health/readiness || exit 1
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

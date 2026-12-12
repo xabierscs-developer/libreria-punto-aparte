@@ -52,6 +52,18 @@ public class ProblemHandler {
         "Valor no válido para el parámetro " + e.getName()));
   }
 
+  @ExceptionHandler({org.springframework.web.servlet.resource.NoResourceFoundException.class,
+      org.springframework.web.servlet.NoHandlerFoundException.class})
+  ResponseEntity<ProblemDetail> notFound(Exception e) {
+    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(HttpStatus.NOT_FOUND, "NOT_FOUND", "Recurso no encontrado"));
+  }
+
+  @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+  ResponseEntity<ProblemDetail> methodNotAllowed(Exception e) {
+    return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+        .body(problem(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "Metodo no permitido"));
+  }
+
   @ExceptionHandler(DataAccessException.class)
   ResponseEntity<ProblemDetail> dataAccess(DataAccessException e) {
     for (Throwable t = e; t != null; t = t.getCause()) {

@@ -1,29 +1,72 @@
-# Librería Punto Aparte
+# Librería Punto Aparte — backend
 
-Gestión de clientes y saldo prepago con Java 21, Spring Boot, React y MySQL 8.4.
+API Java 21, Spring Boot 3.3 y MySQL 8.4 para clientes y saldo prepago. Es una **API pura**: no sirve ficheros estáticos ni lleva frontend embebido. La interfaz React vive en el repositorio `spa-libreriapuntoaparte` y se publica con nginx, que reenvía `/api/` a este servicio.
 
-## Servidor Debian
+## API de app-hub
 
-El repositorio app-hub contiene el contrato OpenAPI y Docker Compose para PRE y PRO. Coloca ambos repositorios en carpetas hermanas y sigue las instrucciones de app-hub. El Dockerfile construye el frontend dentro del jar y ejecuta la aplicación con un usuario sin privilegios.
+El contrato está en `app-hub/apps/libreria-punto-aparte/openapi.yaml`. Maven descarga la revisión fijada en `apphub.revision` dentro de `backend/pom.xml` y OpenAPI Generator genera las interfaces Spring en `backend/target/generated-sources/openapi`. Los controladores implementan esas interfaces. Las rutas y los parámetros HTTP proceden del contrato.
 
-## Desarrollo
+`backend/openapi-generator-config.json` conecta los modelos de negocio existentes con los esquemas del contrato. Las pruebas comprueban que todas las operaciones generadas están registradas en Spring y que los controladores usan sus rutas. La SPA fija la misma revisión en `api-contract.json` y genera su cliente TypeScript.
 
-Configura DB_URL (jdbc:mysql://127.0.0.1:3306/papeleria?connectionTimeZone=UTC), DB_USER y DB_PASSWORD para una base MySQL vacía. El usuario necesita permisos sobre esa base para las migraciones, vistas y triggers. Con binary logging activo, MySQL debe permitir crear triggers mediante log_bin_trust_function_creators=1, como hace Compose. Flyway crea el esquema al arrancar.
+## Construcción y pruebas
 
-Construye el frontend con npm ci y npm run build desde frontend. Ejecuta mvn package desde backend. Inicia el jar con Java 21. El modo local escucha en 127.0.0.1:8080. Para las copias SQL también se necesita mysqldump, incluido en la imagen Docker.
+`docker build -t libreria-backend .` construye solo la API (multi-etapa: `backend` compila, `test` ejecuta las pruebas, la etapa final es un JRE sin root con `mysqldump`). No hay frontend en la imagen.
 
-## Pruebas
+Las pruebas necesitan un MySQL 8.4 con usuario `root`:
 
-Docker permite ejecutar las pruebas contra MySQL real. Construye la etapa test con docker build --target test -t libreria-test . y ejecútala en una red que pueda alcanzar un MySQL de pruebas. Configura TEST_MYSQL_URL (URL JDBC del servidor terminada en /) y MYSQL_ROOT_PASSWORD. Cada clase de integración crea una base independiente con prefijo papeleria_test_. Usa una instancia MySQL temporal dedicada.
+```
+docker run -d --name mysql-test -e MYSQL_ROOT_PASSWORD=tmp -p 33306:3306 mysql:8.4
+MYSQL_ROOT_PASSWORD=tmp TEST_MYSQL_URL=jdbc:mysql://127.0.0.1:33306/ mvn -B -f backend/pom.xml verify
+docker rm -f mysql-test
+```
 
-## Datos existentes
+La etapa `test` del Dockerfile hace lo mismo (`docker build --target test` y `docker run` con `TEST_MYSQL_URL` y `MYSQL_ROOT_PASSWORD`). `PerformanceAndRollbackTest` mide tiempos (50k movimientos en < 30 s) y puede fallar en equipos lentos o cargados.
 
-La base SQLite anterior necesita una importación de datos a MySQL. Conserva el fichero original y verifica clientes, movimientos, saldos y ajustes antes de pasar a PRO. Las migraciones históricas SQLite se conservan en db/migration. El servidor utiliza db/mysql.
+## Configuración en producción
 
-## Operarios
+La imagen arranca con `SPRING_PROFILES_ACTIVE=prod`: escucha en `0.0.0.0:8080`, escribe logs JSON en stdout y se apaga de forma ordenada (`server.shutdown=graceful`, 30 s).
 
-En el primer acceso, introduce el nombre del operario. El navegador lo recuerda durante un año mediante una cookie HttpOnly. En un puesto compartido, utiliza «Cambiar operario» antes de continuar con otra persona. Los nombres se guardan en `users`. Los movimientos y la auditoría conservan el identificador y el nombre de quien realizó la operación. Las tareas automáticas se registran como `system`.
+| Variable | Uso |
+|---|---|
+| `DB_URL`, `DB_USER` | Conexión MySQL. MySQL debe permitir crear los triggers de las migraciones. |
+| `DB_PASSWORD` o `DB_PASSWORD_FILE` | Contraseña directa, o ruta a un fichero (secretos de Docker/Compose). Además se carga `configtree` desde `SECRETS_DIR` (por defecto `/run/secrets/`): un fichero `DB_PASSWORD` allí también vale. |
+| `PAPELERIA_ALLOWED_HOSTS` | Hosts permitidos (cabecera `Host`), separados por comas, con puerto si no es el estándar. Debe incluir el host público (p. ej. `libreria.tailnet.ts.net`). |
+| `SERVER_ADDRESS` | Interfaz de escucha (`0.0.0.0` en prod, `127.0.0.1` fuera de prod). |
+| `JAVA_TOOL_OPTIONS` | Por defecto `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError`. Con más de 2 CPU / 2 GB cambia a `-XX:+UseG1GC`. |
 
-La identificación se realiza mediante el nombre declarado. La migración V2 crea la tabla y retira la configuración anterior del PIN. El historial existente conserva los autores que ya tenía registrados.
+### Detrás de un proxy
 
-Los lanzadores y los scripts de Windows se han retirado. El arranque y la construcción se realizan con Docker Compose y el Dockerfile.
+El SPA se sirve con nginx, que debe reenviar `/api/` conservando estas cabeceras:
+
+```
+proxy_set_header Host              $host;           # con puerto si no es 443
+proxy_set_header X-Forwarded-For   $remote_addr;
+proxy_set_header X-Forwarded-Proto $scheme;         # https si lo termina Tailscale Serve/Caddy delante
+```
+
+- `server.forward-headers-strategy=native`: Tomcat solo acepta `X-Forwarded-*` de proxies internos (loopback y redes privadas). Con `X-Forwarded-Proto: https` la cookie del operario sale `Secure; HttpOnly; SameSite=Lax`; sin ella sale sin `Secure`.
+- `LocalOnlyFilter` valida `Host` contra `PAPELERIA_ALLOWED_HOSTS` y, en peticiones que modifican datos, exige `Origin`/`Referer` del mismo host y `X-Requested-With: papeleria-ui`. Por eso nginx debe pasar el `Host` público tal cual.
+- Si el HTTPS lo termina Tailscale Serve o Caddy delante de nginx, ese proxy también debe propagar `X-Forwarded-Proto` y `Host`.
+
+### Actuator
+
+Solo se exponen `health` y `prometheus`, sin detalles de componentes:
+
+- `/actuator/health/liveness` y `/actuator/health/readiness` (readiness incluye la base de datos). El healthcheck de la imagen usa readiness.
+- `/actuator/prometheus` para métricas.
+
+Las lecturas de `/actuator/**` no se validan contra `PAPELERIA_ALLOWED_HOSTS` (así sirven a sondas y Prometheus dentro de la red interna). No son públicas porque nginx solo reenvía `/api/`: **no publiques `/actuator` fuera de la red de contenedores**. `/api/v1/health` (contrato) es el estado de negocio: reconciliación y copias.
+
+## Operarios y datos
+
+El primer acceso solicita el nombre del operario. El navegador lo recuerda durante un año mediante una cookie HttpOnly. «Cambiar operario» permite utilizar un puesto compartido. Los movimientos y la auditoría guardan el identificador y nombre del autor. Las tareas automáticas se registran como `system`.
+
+Flyway aplica las migraciones de `db/mysql`. Las migraciones históricas de `db/migration` se conservan.
+
+## Copias de seguridad
+
+Se hacen con `mysqldump` (incluido en la imagen), se descargan como SQL y pueden guardarse automáticamente en `/backups` (volumen; rotación 7 diarias, 4 semanales, 12 mensuales). Cómo las recoge restic: `ops/docs/backups.md`.
+
+## Despliegue
+
+Destino: Docker en Debian mediante `app-hub`, con servicios separados para la SPA (nginx), el backend y MySQL. Sitúa `app-hub`, `libreria-punto-aparte` y `spa-libreriapuntoaparte` en carpetas hermanas y sigue las instrucciones de app-hub. Alta del servidor y Tailscale: `ops/docs/tailscale/`.
