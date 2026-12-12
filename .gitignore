@@ -2,9 +2,6 @@
 node_modules/
 backend/target/
 
-# Salida del despliegue anterior con frontend integrado.
-backend/src/main/resources/static/
-
 # Resultados de tests
 backend/target/surefire-reports/
 

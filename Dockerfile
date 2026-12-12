@@ -16,6 +16,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends mysql-client cu
 WORKDIR /app
 COPY --from=backend /workspace/target/papeleria-1.0.0.jar app.jar
 USER papeleria
+ENV SPRING_PROFILES_ACTIVE=prod \
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
+VOLUME /backups
 EXPOSE 8080
-HEALTHCHECK --interval=30s --start-period=60s --timeout=5s --retries=3 CMD curl -fsS http://localhost:8080/actuator/health || exit 1
+HEALTHCHECK --interval=30s --start-period=60s --timeout=5s --retries=3 CMD curl -fsS http://localhost:8080/actuator/health/readiness || exit 1
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

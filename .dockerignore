@@ -1,4 +1,3 @@
-.git
 frontend
 backend/target
 backend/src/main/resources/static
@@ -6,3 +5,8 @@ backend/src/main/resources/static
 **/*.db
 **/*.db-wal
 **/*.db-shm
+.git
+.github
+.idea
+ops
+datos-ficticios
