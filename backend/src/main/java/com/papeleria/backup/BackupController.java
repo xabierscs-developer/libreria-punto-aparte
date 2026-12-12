@@ -2,7 +2,6 @@ package com.papeleria.backup;
 
 import com.papeleria.audit.AuditService;
 import com.papeleria.common.RequestContext;
-import com.papeleria.security.RequiresPin;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,7 +27,6 @@ public class BackupController {
   public Map<String, Object> status() { return backups.status(); }
 
   /** «Descargar copia ahora»: genera la copia y la envía al navegador (se borra del servidor después). */
-  @RequiresPin
   @PostMapping("/download")
   public void download(HttpServletResponse res) throws IOException {
     Path dir = Files.createTempDirectory("papeleria-copy");
@@ -46,7 +44,6 @@ public class BackupController {
   }
 
   /** Ejecuta ahora la copia a la carpeta configurada. */
-  @RequiresPin
   @PostMapping("/run")
   public Map<String, Object> run() {
     var f = backups.runConfigured(RequestContext.actor());

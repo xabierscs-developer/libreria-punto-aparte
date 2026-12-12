@@ -8,7 +8,6 @@ import com.papeleria.common.BusinessException;
 import com.papeleria.customer.CustomerService;
 import com.papeleria.dashboard.DashboardQueries;
 import com.papeleria.importer.ImportService;
-import com.papeleria.security.PinService;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,7 +35,6 @@ class PerformanceAndRollbackTest {
   @Autowired ImportService imports;
   @Autowired CustomerService customers;
   @Autowired DashboardQueries dashboard;
-  @Autowired PinService pins;
   @Autowired JdbcTemplate jdbc;
 
   Long jobId(String name, String content, String kind) throws Exception {
@@ -61,19 +59,6 @@ class PerformanceAndRollbackTest {
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entry WHERE customer_id = ?", Integer.class, a))
         .isZero();
     assertThat(imports.preview((String) job.get("id")).get("status")).isEqualTo("FAILED");
-  }
-
-  @Test
-  void resetPinClearsHashAndLock() {
-    pins.setPin("1111", null, A);
-    for (int i = 0; i < 5; i++) {
-      try { pins.verifyOrThrow("0000", A); } catch (BusinessException ignored) { }
-    }
-    assertThatThrownBy(() -> pins.verifyOrThrow("1111", A)).extracting("code").isEqualTo("PIN_LOCKED");
-    pins.reset();
-    assertThat(pins.isSet()).isFalse();
-    pins.setPin("2222", null, A);
-    pins.verifyOrThrow("2222", A);
   }
 
   @Test

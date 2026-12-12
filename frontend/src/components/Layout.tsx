@@ -10,6 +10,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Me } from "../api/types";
 import { Banners } from "./Banners";
+import { useChangeOperator } from "./OperatorProvider";
 
 const NAV = [
   { to: "/", label: "Caja", icon: "◉", end: true },
@@ -34,6 +35,7 @@ const TITLES: [RegExp, string][] = [
 ];
 
 export function Layout() {
+  const changeOperator = useChangeOperator();
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
   const nav = useNavigate();
@@ -117,8 +119,9 @@ export function Layout() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <small className="muted">Sesión</small>
+          <small className="muted">Operario</small>
           <div>{me?.name ?? "…"}</div>
+          <button type="button" className="btn secondary" onClick={changeOperator}>Cambiar operario</button>
         </div>
       </aside>
       <div className="workspace" ref={workspace}>

@@ -1,3 +1,5 @@
+> Guía histórica del despliegue Windows. El despliegue actual con Docker, MySQL y operarios se documenta en el [README](../../../README.md) y en app-hub.
+
 # Manual para OpenCode: configurar Tailscale y `.env` de Papelería
 
 ## Cómo usar este documento

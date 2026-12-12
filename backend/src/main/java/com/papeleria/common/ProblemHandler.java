@@ -21,9 +21,7 @@ public class ProblemHandler {
   @ExceptionHandler(BusinessException.class)
   ResponseEntity<ProblemDetail> business(BusinessException e) {
     var p = problem(e.status(), e.code(), e.getMessage());
-    if (e instanceof PinException pe && pe.retryAfterSeconds() != null) {
-      p.setProperty("retryAfterSeconds", pe.retryAfterSeconds());
-    }
+
     return ResponseEntity.status(e.status()).body(p);
   }
 

@@ -1,18 +1,15 @@
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
-  readonly retryAfterSeconds?: number;
 
   constructor(
     status: number,
     code: string,
     message: string,
-    retryAfterSeconds?: number,
   ) {
     super(message);
     this.status = status;
     this.code = code;
-    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -21,7 +18,6 @@ export interface RequestOptions {
   body?: unknown;
   form?: FormData;
   idempotencyKey?: string;
-  pin?: string;
   ifMatch?: number;
   signal?: AbortSignal;
 }
@@ -39,8 +35,6 @@ const MESSAGES: Record<string, string> = {
     "El cliente tiene saldo: devuélvelo o ajústalo antes de darlo de baja.",
   CUSTOMER_INACTIVE: "El cliente está de baja.",
   DUPLICATE: "Ya existe un cliente con ese código o documento.",
-  PIN_NOT_SET: "Todavía no hay PIN. Créalo en Ajustes.",
-  PIN_LOCKED: "PIN bloqueado temporalmente.",
   FILE_TOO_LARGE: "El fichero supera 50 MB.",
   IMPORT_HAS_ERRORS: "La importación tiene filas con errores.",
 };
@@ -59,7 +53,6 @@ function headers(o: RequestOptions): Headers {
   });
   if (o.body !== undefined) h.set("Content-Type", "application/json");
   if (o.idempotencyKey) h.set("Idempotency-Key", o.idempotencyKey);
-  if (o.pin) h.set("X-Pin", o.pin);
   if (o.ifMatch !== undefined) h.set("If-Match", `"${o.ifMatch}"`);
   return h;
 }
@@ -67,16 +60,14 @@ function headers(o: RequestOptions): Headers {
 async function toError(res: Response): Promise<ApiError> {
   let code = "HTTP_" + res.status;
   let message = res.statusText || "Error";
-  let retry: number | undefined;
   try {
     const p = await res.json();
     code = p.code ?? code;
     message = p.detail ?? p.title ?? message;
-    retry = p.retryAfterSeconds;
   } catch {
     /* cuerpo no JSON */
   }
-  return new ApiError(res.status, code, message, retry);
+  return new ApiError(res.status, code, message);
 }
 
 export async function apiRaw(
@@ -89,7 +80,11 @@ export async function apiRaw(
     body: o.form ?? (o.body !== undefined ? JSON.stringify(o.body) : undefined),
     signal: o.signal,
   });
-  if (!res.ok) throw await toError(res);
+  if (!res.ok) {
+    const error = await toError(res);
+    if (error.code === "OPERATOR_REQUIRED") window.dispatchEvent(new Event("operator-required"));
+    throw error;
+  }
   return res;
 }
 

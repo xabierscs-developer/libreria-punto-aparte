@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 
-const PIN = "4321";
 
 function trackErrors(page: Page) {
   const errors: string[] = [];
@@ -12,20 +11,11 @@ function trackErrors(page: Page) {
   return errors;
 }
 
-async function ensurePin(page: Page) {
-  await page.goto("/#/ajustes");
-  const create = page.getByRole("heading", {
-    name: "Primer arranque: crea el PIN",
-  });
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Ajustes" }),
-  ).toBeVisible();
-  if (await create.isVisible().catch(() => false)) {
-    await page.getByLabel("PIN", { exact: true }).fill(PIN);
-    await page.getByLabel("Repite el PIN").fill(PIN);
-    await page.getByRole("button", { name: "Crear PIN" }).click();
-    await expect(page.getByRole("status")).toContainText("PIN creado");
-  }
+async function ensureOperator(page: Page) {
+  await page.goto("/#/");
+  await page.getByLabel("Nombre del operario").fill("Operario E2E");
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(page.locator(".workspace")).toBeVisible();
 }
 
 async function createCustomer(page: Page, name: string) {
@@ -39,18 +29,30 @@ async function createCustomer(page: Page, name: string) {
   await expect(page.getByText(/^C\d{3,}$/)).toBeVisible(); // código automático
 }
 
-async function enterPin(page: Page, pin = PIN) {
-  const input = page.getByLabel("PIN", { exact: true });
-  await expect(input).toBeVisible();
-  await input.fill(pin);
-  await page.getByRole("button", { name: "Confirmar" }).click();
-}
+test("recuerda el operario y permite cambiarlo en un puesto compartido", async ({ page }, testInfo) => {
+  await ensureOperator(page);
+  await page.reload();
+  await expect(page.getByLabel("Nombre del operario")).toHaveCount(0);
+  const menu = page.getByRole("button", { name: "Menú", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("button", { name: "Cambiar operario" }).click();
+  await page.getByLabel("Nombre del operario").fill(`Operaria ${testInfo.project.name}`);
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(page.locator(".workspace")).toBeVisible();
+  if (await menu.isVisible()) await menu.click();
+  await expect(page.getByText(`Operaria ${testInfo.project.name}`, { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Nombre del operario")).toHaveCount(0);
+  await expect(page.locator(".workspace")).toBeVisible();
+  if (await menu.isVisible()) await menu.click();
+  await expect(page.getByText(`Operaria ${testInfo.project.name}`, { exact: true })).toBeVisible();
+});
 
-test("primer arranque, caja, recarga, consumo, anulación con PIN y ticket", async ({
+test("primer arranque, caja, recarga, consumo, anulación y ticket", async ({
   page,
 }, testInfo) => {
   const errors = trackErrors(page);
-  await ensurePin(page);
+  await ensureOperator(page);
 
   const stamp = `${testInfo.project.name}-${Date.now()}`;
   await createCustomer(page, `Cliente ${stamp}`);
@@ -87,7 +89,7 @@ test("primer arranque, caja, recarga, consumo, anulación con PIN y ticket", asy
   ).toBeVisible();
   await expect(page.getByTestId("balance")).toContainText("17,50");
 
-  // Detalle: anular el consumo con PIN (primero PIN incorrecto)
+  // Anular el consumo conservando el operario en el registro.
   await page.goto(detailUrl);
   await expect(page.getByTestId("balance")).toContainText("17,50");
   const spendRow = page.getByRole("row").filter({ hasText: "Consumo" });
@@ -97,12 +99,6 @@ test("primer arranque, caja, recarga, consumo, anulación con PIN y ticket", asy
     .getByRole("button", { name: /^Anular/ })
     .last()
     .click();
-  await enterPin(page, "0000");
-  await expect(
-    page.getByRole("alert").filter({ hasText: "PIN incorrecto" }),
-  ).toBeVisible();
-  await page.getByLabel("PIN", { exact: true }).fill(PIN);
-  await page.getByRole("button", { name: "Confirmar" }).click();
   await expect(page.getByTestId("balance")).toContainText("20,00");
   await expect(
     page.getByRole("row").filter({ hasText: "Anulado" }),
@@ -114,10 +110,10 @@ test("primer arranque, caja, recarga, consumo, anulación con PIN y ticket", asy
     "Saldo tras la operación",
   );
 
-  // el test provoca a propósito un 409 (saldo insuficiente) y un 403 (PIN incorrecto): Chrome los anota como errores de red
+  // El saldo insuficiente provoca un 409 esperado en la consola del navegador.
   const unexpected = errors.filter(
     (e) =>
-      !/Failed to load resource: the server responded with a status of (403|409)/.test(
+      !/Failed to load resource: the server responded with a status of 409/.test(
         e,
       ),
   );
@@ -127,11 +123,11 @@ test("primer arranque, caja, recarga, consumo, anulación con PIN y ticket", asy
 
 test("auditoría, movimientos, panel y exportaciones", async ({ page }) => {
   const errors = trackErrors(page);
-  await ensurePin(page);
+  await ensureOperator(page);
 
   await page.goto("/#/auditoria");
   await expect(
-    page.getByRole("row").filter({ hasText: "PIN_CREATED" }).first(),
+    page.getByRole("row").filter({ hasText: "OPERATOR_REGISTERED" }).first(),
   ).toBeVisible();
 
   await page.goto("/#/movimientos");
@@ -150,7 +146,7 @@ test("importación de clientes: vista previa con errores y confirmación", async
   page,
 }, testInfo) => {
   const errors = trackErrors(page);
-  await ensurePin(page);
+  await ensureOperator(page);
   const tag = `${testInfo.project.name.slice(0, 2)}${Date.now() % 1_000_000}`;
   mkdirSync(testInfo.outputDir, { recursive: true });
 
@@ -187,11 +183,11 @@ test("importación de clientes: vista previa con errores y confirmación", async
   expect(errors).toEqual([]);
 });
 
-test("ajustes protegidos con PIN y copia descargable", async ({
+test("ajustes y copia descargable", async ({
   page,
 }, testInfo) => {
   const errors = trackErrors(page);
-  await ensurePin(page);
+  await ensureOperator(page);
   await page.goto("/#/ajustes");
   await expect(
     page.getByText("Sin copia de seguridad configurada").first(),
@@ -201,16 +197,14 @@ test("ajustes protegidos con PIN y copia descargable", async ({
     .getByLabel("Pie del ticket")
     .fill(`Vuelva pronto (${testInfo.project.name})`);
   await page.getByRole("button", { name: /Guardar ajustes/ }).click();
-  await enterPin(page);
   await expect(
     page.getByRole("status").filter({ hasText: "Ajustes guardados" }),
   ).toBeVisible();
 
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: /Descargar copia ahora/ }).click();
-  await enterPin(page);
   const dl = await downloadPromise;
-  expect(dl.suggestedFilename()).toMatch(/^papeleria-\d{8}-\d{4}\.db$/);
+  expect(dl.suggestedFilename()).toMatch(/^papeleria-\d{8}-\d{6}-\d+\.sql$/);
   expect(errors).toEqual([]);
 });
 
@@ -218,7 +212,7 @@ test("todas las vistas sin desbordamiento horizontal y enlaces profundos", async
   page,
 }, testInfo) => {
   const errors = trackErrors(page);
-  await ensurePin(page);
+  await ensureOperator(page);
   for (const route of [
     "/",
     "/clientes",
@@ -255,7 +249,7 @@ test("todas las vistas sin desbordamiento horizontal y enlaces profundos", async
 test("teclado: Ctrl+K, saltar al contenido y menú móvil con Escape", async ({
   page,
 }, testInfo) => {
-  await ensurePin(page);
+  await ensureOperator(page);
   await page.goto("/#/clientes");
   await page.keyboard.press("Control+k");
   await expect(page.getByLabel("Buscar clientes")).toBeFocused();
@@ -286,7 +280,7 @@ test("editar cliente: el código es de solo lectura y se conserva", async ({
   page,
 }, testInfo) => {
   const errors = trackErrors(page);
-  await ensurePin(page);
+  await ensureOperator(page);
   const name = `Editable ${testInfo.project.name}-${Date.now()}`;
   await createCustomer(page, name);
   const code = (await page.getByText(/^C\d{3,}$/).innerText()).trim();

@@ -9,15 +9,15 @@ Datos inventados para probar la aplicación. No hay personas, teléfonos ni docu
 
 ## Cómo importarlos
 
-1. Arranca la aplicación (`iniciar.bat`) y crea el PIN en **Ajustes** si no lo has hecho.
+1. Arranca la aplicación mediante Docker Compose e indica tu nombre de operario.
 2. Ve a **Importar**, elige **Clientes**, sube `clientes.csv`, revisa la vista previa y pulsa **Confirmar e importar**.
-3. Repite con **Movimientos** y `movimientos.csv` (pide el PIN). **Siempre clientes primero**: los movimientos necesitan que los clientes ya existan.
+3. Repite con **Movimientos** y `movimientos.csv`. **Siempre clientes primero**: los movimientos necesitan que los clientes ya existan.
 
 Resultado esperado: 40 clientes, 213 movimientos, saldo total en circulación de **1.423,69 €**, y el panel mostrará los saldos cuadrados.
 
 ## Repetir la importación
 
-La aplicación rechaza importar dos veces el mismo fichero (`FILE_ALREADY_IMPORTED`) y los `row_id` de los movimientos ya importados. Para empezar de cero, borra la base de datos (`%LOCALAPPDATA%\Papeleria\data\papeleria.db`) con la aplicación parada, o define `PAPELERIA_DB` con otra ruta.
+La aplicación rechaza importar dos veces el mismo fichero (`FILE_ALREADY_IMPORTED`) y los `row_id` de los movimientos ya importados. Para repetir las pruebas desde cero, utiliza una base MySQL de pruebas nueva y mantén los datos de producción en su entorno independiente.
 
 ## Regenerarlos
 

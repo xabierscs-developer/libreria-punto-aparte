@@ -3,7 +3,6 @@ package com.papeleria.ledger;
 import com.papeleria.common.BusinessException;
 import com.papeleria.common.RequestContext;
 import com.papeleria.common.TimeRange;
-import com.papeleria.security.RequiresPin;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
@@ -48,21 +47,18 @@ public class LedgerController {
     return respond(ledger.spend(uuid(key), id, r.amountCents(), r.note(), RequestContext.actor()));
   }
 
-  @RequiresPin
   @PostMapping("/customers/{id}/refunds")
   public ResponseEntity<LedgerEntry> refund(@PathVariable long id, @RequestHeader("Idempotency-Key") String key,
                                             @RequestBody @Valid NoteMoneyReq r) {
     return respond(ledger.refund(uuid(key), id, r.amountCents(), r.note(), RequestContext.actor()));
   }
 
-  @RequiresPin
   @PostMapping("/customers/{id}/adjustments")
   public ResponseEntity<LedgerEntry> adjust(@PathVariable long id, @RequestHeader("Idempotency-Key") String key,
                                             @RequestBody @Valid AdjustReq r) {
     return respond(ledger.adjust(uuid(key), id, r.amountCents(), r.note(), RequestContext.actor()));
   }
 
-  @RequiresPin
   @PostMapping("/ledger/{entryId}/reversal")
   public ResponseEntity<LedgerEntry> reverse(@PathVariable long entryId,
                                              @RequestHeader("Idempotency-Key") String key,

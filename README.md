@@ -19,3 +19,11 @@ Docker permite ejecutar las pruebas contra MySQL real. Construye la etapa test c
 ## Datos existentes
 
 La base SQLite anterior necesita una importación de datos a MySQL. Conserva el fichero original y verifica clientes, movimientos, saldos y ajustes antes de pasar a PRO. Las migraciones históricas SQLite se conservan en db/migration. El servidor utiliza db/mysql.
+
+## Operarios
+
+En el primer acceso, introduce el nombre del operario. El navegador lo recuerda durante un año mediante una cookie HttpOnly. En un puesto compartido, utiliza «Cambiar operario» antes de continuar con otra persona. Los nombres se guardan en `users`. Los movimientos y la auditoría conservan el identificador y el nombre de quien realizó la operación. Las tareas automáticas se registran como `system`.
+
+La identificación se realiza mediante el nombre declarado. La migración V2 crea la tabla y retira la configuración anterior del PIN. El historial existente conserva los autores que ya tenía registrados.
+
+Los lanzadores y los scripts de Windows se han retirado. El arranque y la construcción se realizan con Docker Compose y el Dockerfile.

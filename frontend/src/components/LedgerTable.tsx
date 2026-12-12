@@ -6,7 +6,6 @@ import type { LedgerEntry } from "../api/types";
 import { useIdempotencyKey } from "../hooks/useIdempotencyKey";
 import { formatDateTime, TYPE_LABELS } from "../lib/format";
 import { formatCents } from "../lib/money";
-import { usePinRunner } from "./PinDialog";
 import { useToast } from "./Toast";
 
 function ReverseDialog({
@@ -19,7 +18,6 @@ function ReverseDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState("");
   const key = useIdempotencyKey();
-  const run = usePinRunner();
   const qc = useQueryClient();
   const { notify } = useToast();
 
@@ -29,13 +27,10 @@ function ReverseDialog({
 
   const m = useMutation({
     mutationFn: () =>
-      run((pin) =>
-        api<LedgerEntry>(`/ledger/${entry.id}/reversal`, {
-          body: { reason: reason.trim() },
-          pin,
-          idempotencyKey: key.get(),
-        }),
-      ),
+      api<LedgerEntry>(`/ledger/${entry.id}/reversal`, {
+        body: { reason: reason.trim() },
+        idempotencyKey: key.get(),
+      }),
     onSuccess: (r) => {
       if (!r) return;
       for (const k of [
@@ -93,7 +88,7 @@ function ReverseDialog({
             className="btn danger"
             disabled={!reason.trim() || m.isPending}
           >
-            {m.isPending ? "Anulando…" : "Anular 🔒"}
+            {m.isPending ? "Anulando…" : "Anular"}
           </button>
         </div>
       </form>

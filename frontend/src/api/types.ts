@@ -40,9 +40,10 @@ export interface LedgerPage extends Page<LedgerEntry> {
 }
 
 export interface Me {
-  login: string;
-  name: string;
-  pinSet: boolean;
+  login?: string;
+  name?: string;
+  id?: string;
+  operatorRequired: boolean;
 }
 
 export interface Reconciliation {

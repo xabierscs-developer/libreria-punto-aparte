@@ -1,7 +1,7 @@
+import { OperatorProvider } from "./components/OperatorProvider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, HashRouter, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
-import { PinProvider } from "./components/PinDialog";
 import { ToastProvider } from "./components/Toast";
 import { AuditPage } from "./features/audit/AuditPage";
 import { CashierPage } from "./features/cashier/CashierPage";
@@ -35,7 +35,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <PinProvider>
+        <OperatorProvider>
           <HashRouter>
             <Routes>
               <Route element={<Layout />}>
@@ -52,7 +52,7 @@ export function App() {
               </Route>
             </Routes>
           </HashRouter>
-        </PinProvider>
+        </OperatorProvider>
       </ToastProvider>
     </QueryClientProvider>
   );

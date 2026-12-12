@@ -1,3 +1,5 @@
+> Guía histórica del despliegue Windows. El despliegue actual con Docker, MySQL y operarios se documenta en el [README](../../../README.md) y en app-hub.
+
 # Configurar Papelería en un nuevo servidor Windows con Tailscale
 
 Guía paso a paso para que otro PC sea el servidor de esta aplicación.

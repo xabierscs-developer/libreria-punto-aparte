@@ -9,7 +9,7 @@ export default defineConfig({
   fullyParallel: false,
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:8080",
+    baseURL: process.env.E2E_BASE_URL || "http://localhost:8080",
     browserName: "chromium",
     // En redes con proxy TLS corporativo `playwright install` puede fallar: PW_CHANNEL=msedge usa el Edge instalado.
     channel: process.env.PW_CHANNEL || undefined,
@@ -17,7 +17,7 @@ export default defineConfig({
     locale: "es-ES",
     timezoneId: "Europe/Madrid",
   },
-  webServer: {
+  webServer: process.env.E2E_BASE_URL ? undefined : {
     command: "node tests/e2e/start-server.mjs",
     url: "http://localhost:8080/api/v1/health",
     reuseExistingServer: false,

@@ -2,7 +2,6 @@ package com.papeleria.customer;
 
 import com.papeleria.common.BusinessException;
 import com.papeleria.common.RequestContext;
-import com.papeleria.security.RequiresPin;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -76,13 +75,11 @@ public class CustomerController {
     return ResponseEntity.ok(c);
   }
 
-  @RequiresPin
   @PostMapping("/{id}/deactivate")
   public Customer deactivate(@PathVariable long id) {
     return service.setActive(id, false, RequestContext.actor());
   }
 
-  @RequiresPin
   @PostMapping("/{id}/reactivate")
   public Customer reactivate(@PathVariable long id) {
     return service.setActive(id, true, RequestContext.actor());

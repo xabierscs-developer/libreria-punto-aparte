@@ -1,165 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { api, download, friendly } from "../../api/client";
-import type { Health, Me, Settings } from "../../api/types";
-import { usePinRunner } from "../../components/PinDialog";
+import type { Health, Settings } from "../../api/types";
 import { useToast } from "../../components/Toast";
 import { formatDateTime } from "../../lib/format";
 import { formatCents } from "../../lib/money";
 
-const PIN_RE = /^\d{4,8}$/;
-
-function FirstRun({ onDone }: { onDone: () => void }) {
-  const qc = useQueryClient();
-  const { notify } = useToast();
-  const [pin, setPin] = useState("");
-  const [pin2, setPin2] = useState("");
-  const err =
-    pin && !PIN_RE.test(pin)
-      ? "El PIN debe tener entre 4 y 8 dígitos"
-      : pin && pin2 && pin !== pin2
-        ? "Los PIN no coinciden"
-        : "";
-
-  const m = useMutation({
-    mutationFn: () => api("/security/pin", { body: { pin } }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["me"] });
-      notify("PIN creado.");
-      onDone();
-    },
-    onError: (e) => notify(friendly(e), "error"),
-  });
-
-  return (
-    <section className="panel stack" aria-labelledby="fr-h">
-      <h2 id="fr-h">Primer arranque: crea el PIN</h2>
-      <p>
-        El PIN protege las operaciones delicadas (anular, ajustar, devolver
-        saldo, importar movimientos, cambiar ajustes). Elige 4 a 8 dígitos y no
-        lo compartas.
-      </p>
-      <form
-        className="stack"
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault();
-          if (PIN_RE.test(pin) && pin === pin2 && !m.isPending) m.mutate();
-        }}
-      >
-        <div className="grid-2">
-          <div className="field">
-            <label htmlFor="np1">PIN</label>
-            <input
-              id="np1"
-              type="password"
-              inputMode="numeric"
-              autoComplete="new-password"
-              maxLength={8}
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="np2">Repite el PIN</label>
-            <input
-              id="np2"
-              type="password"
-              inputMode="numeric"
-              autoComplete="new-password"
-              maxLength={8}
-              value={pin2}
-              onChange={(e) => setPin2(e.target.value.replace(/\D/g, ""))}
-            />
-          </div>
-        </div>
-        {err && (
-          <small className="field-error" role="alert">
-            {err}
-          </small>
-        )}
-        <button
-          type="submit"
-          className="btn primary"
-          disabled={!PIN_RE.test(pin) || pin !== pin2 || m.isPending}
-        >
-          Crear PIN
-        </button>
-      </form>
-    </section>
-  );
-}
-
-function ChangePin() {
-  const { notify } = useToast();
-  const [cur, setCur] = useState("");
-  const [pin, setPin] = useState("");
-  const m = useMutation({
-    mutationFn: () => api("/security/pin", { body: { pin, currentPin: cur } }),
-    onSuccess: () => {
-      setCur("");
-      setPin("");
-      notify("PIN cambiado.");
-    },
-    onError: (e) => notify(friendly(e), "error"),
-  });
-  return (
-    <section className="panel stack" aria-labelledby="cp-h">
-      <h2 id="cp-h">Cambiar PIN</h2>
-      <form
-        className="grid-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (PIN_RE.test(pin) && cur && !m.isPending) m.mutate();
-        }}
-      >
-        <div className="field">
-          <label htmlFor="cp1">PIN actual</label>
-          <input
-            id="cp1"
-            type="password"
-            inputMode="numeric"
-            autoComplete="current-password"
-            maxLength={8}
-            value={cur}
-            onChange={(e) => setCur(e.target.value.replace(/\D/g, ""))}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="cp2">PIN nuevo (4-8 dígitos)</label>
-          <input
-            id="cp2"
-            type="password"
-            inputMode="numeric"
-            autoComplete="new-password"
-            maxLength={8}
-            value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-          />
-        </div>
-        <button
-          type="submit"
-          className="btn secondary"
-          disabled={!PIN_RE.test(pin) || !cur || m.isPending}
-        >
-          Cambiar PIN
-        </button>
-      </form>
-      <p className="muted">
-        ¿Olvidaste el PIN? Solo se restablece en el PC servidor con{" "}
-        <code>Papeleria.exe --reset-pin</code>.
-      </p>
-    </section>
-  );
-}
-
 export function SettingsPage() {
   const qc = useQueryClient();
   const { notify } = useToast();
-  const run = usePinRunner();
-  const { data: me } = useQuery({
-    queryKey: ["me"],
-    queryFn: () => api<Me>("/me"),
-  });
   const { data: settings } = useQuery({
     queryKey: ["settings"],
     queryFn: () => api<Settings>("/settings"),
@@ -180,9 +29,7 @@ export function SettingsPage() {
       for (const k of Object.keys(form))
         if (k !== "last_backup_at" && form[k] !== settings?.[k])
           changed[k] = form[k];
-      return run((pin) =>
-        api<Settings>("/settings", { method: "PUT", body: changed, pin }),
-      );
+      return api<Settings>("/settings", { method: "PUT", body: changed });
     },
     onSuccess: (r) => {
       if (!r) return;
@@ -195,18 +42,14 @@ export function SettingsPage() {
 
   const copy = useMutation({
     mutationFn: () =>
-      run((pin) =>
-        download("/backup/download", "papeleria.db", { method: "POST", pin }),
-      ),
+      download("/backup/download", "papeleria.sql", { method: "POST" }),
     onSuccess: () => notify("Copia descargada. Guárdala fuera de este PC."),
     onError: (e) => notify(friendly(e), "error"),
   });
 
   const runBackup = useMutation({
     mutationFn: () =>
-      run((pin) =>
-        api<{ file: string }>("/backup/run", { method: "POST", pin }),
-      ),
+      api<{ file: string }>("/backup/run", { method: "POST" }),
     onSuccess: (r) => {
       if (!r) return;
       qc.invalidateQueries({ queryKey: ["health"] });
@@ -216,7 +59,7 @@ export function SettingsPage() {
     onError: (e) => notify(friendly(e), "error"),
   });
 
-  if (!settings || !me) return <p>Cargando…</p>;
+  if (!settings) return <p>Cargando…</p>;
   const dirty = Object.keys(form).some(
     (k) => k !== "last_backup_at" && form[k] !== settings[k],
   );
@@ -226,10 +69,8 @@ export function SettingsPage() {
     <div className="stack-lg">
       <section className="view-heading">
         <h1>Ajustes</h1>
-        <p>Los cambios están protegidos con PIN.</p>
       </section>
 
-      {!me.pinSet ? <FirstRun onDone={() => undefined} /> : <ChangePin />}
 
       <form
         className="panel stack"
@@ -291,7 +132,7 @@ export function SettingsPage() {
         <div className="grid-2">
           <div className="field">
             <label htmlFor="s5">
-              Carpeta de destino (local, USB u OneDrive)
+              Carpeta de destino en el servidor
             </label>
             <input
               id="s5"
@@ -316,7 +157,7 @@ export function SettingsPage() {
           className="btn primary"
           disabled={!dirty || save.isPending}
         >
-          Guardar ajustes 🔒
+          Guardar ajustes
         </button>
       </form>
 
@@ -341,7 +182,7 @@ export function SettingsPage() {
             disabled={copy.isPending}
             onClick={() => copy.mutate()}
           >
-            Descargar copia ahora 🔒
+            Descargar copia ahora
           </button>
           <button
             type="button"
@@ -349,7 +190,7 @@ export function SettingsPage() {
             disabled={!health?.backup.configured || runBackup.isPending}
             onClick={() => runBackup.mutate()}
           >
-            Ejecutar copia en la carpeta de destino 🔒
+            Ejecutar copia en la carpeta de destino
           </button>
         </div>
       </section>

@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api, friendly } from "../../api/client";
 import type { ImportJob, ImportRowView } from "../../api/types";
-import { usePinRunner } from "../../components/PinDialog";
 import { useToast } from "../../components/Toast";
 
 const COLUMNS: Record<string, string[]> = {
@@ -61,7 +60,6 @@ export function ImportsPage() {
   const file = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
   const { notify } = useToast();
-  const run = usePinRunner();
 
   const { data: job } = useQuery({
     queryKey: ["import", jobId],
@@ -91,13 +89,7 @@ export function ImportsPage() {
   });
 
   const confirm = useMutation({
-    mutationFn: async () => {
-      const exec = (pin?: string) =>
-        api<ImportJob>(`/imports/${jobId}/confirm`, { method: "POST", pin });
-      return job?.kind === "MOVEMENTS"
-        ? await run((pin) => exec(pin))
-        : await exec();
-    },
+    mutationFn: () => api<ImportJob>(`/imports/${jobId}/confirm`, { method: "POST" }),
     onSuccess: (j) => {
       if (!j) return;
       qc.setQueryData(["import", j.id], j);
@@ -117,12 +109,11 @@ export function ImportsPage() {
   const discard = useMutation({
     mutationFn: (id: string) =>
       api<void>(`/imports/${id}`, { method: "DELETE" }),
-    // Solo limpia la vista si el trabajo activo sigue siendo el descartado: una subida nueva no se pisa.
-    onSuccess: (_r, id) => {
-      setJobId((cur) => {
-        if (cur === id && file.current) file.current.value = "";
-        return cur === id ? null : cur;
-      });
+    onMutate: () => file.current?.files?.[0],
+    onSuccess: (_r, id, discardedFile) => {
+      setJobId((cur) => cur === id ? null : cur);
+      // Una selección nueva puede llegar antes de que termine el descarte.
+      if (file.current && file.current.files?.[0] === discardedFile) file.current.value = "";
       notify("Importación descartada.");
     },
     onError: (e) => notify(friendly(e), "error"),
@@ -158,7 +149,7 @@ export function ImportsPage() {
                 Clientes (con saldo inicial opcional)
               </option>
               <option value="MOVEMENTS">
-                Movimientos (recargas y consumos) 🔒
+                Movimientos (recargas y consumos)
               </option>
             </select>
           </div>
@@ -243,7 +234,7 @@ export function ImportsPage() {
               >
                 {confirm.isPending
                   ? "Importando… no cierres esta ventana"
-                  : `Confirmar e importar ${job.kind === "MOVEMENTS" ? "🔒" : ""}`}
+                  : "Confirmar e importar"}
               </button>
             </div>
           )}

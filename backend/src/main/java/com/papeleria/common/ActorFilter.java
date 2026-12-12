@@ -1,12 +1,11 @@
 package com.papeleria.common;
 
-import com.papeleria.config.AppProps;
+import com.papeleria.operator.OperatorService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.net.InetAddress;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -15,38 +14,32 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class ActorFilter extends OncePerRequestFilter {
-  private final AppProps props;
-
-  public ActorFilter(AppProps props) { this.props = props; }
-
+  private final OperatorService operators;
+  public ActorFilter(OperatorService operators) { this.operators = operators; }
   @Override
-  protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
+  protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    Actor actor = null;
-    String login = clean(req.getHeader("Tailscale-User-Login"));
-    if (login != null && isLoopback(req.getRemoteAddr())) {
-      String name = clean(req.getHeader("Tailscale-User-Name"));
-      actor = new Actor(login, name != null ? name : login);
+    String path = request.getRequestURI();
+    if (!path.startsWith("/api/") || path.equals("/api/v1/health")) {
+      chain.doFilter(request, response);
+      return;
     }
-    if (actor == null) {
-      String pc = props.localActorName();
-      actor = new Actor("local@" + pc, "local@" + pc);
+    String id = null;
+    if (request.getCookies() != null) {
+      for (var cookie : request.getCookies()) {
+        if (OperatorService.COOKIE.equals(cookie.getName())) id = cookie.getValue();
+      }
     }
-    req.setAttribute(RequestContext.ACTOR_ATTR, actor);
-    chain.doFilter(req, res);
-  }
-
-  private static boolean isLoopback(String addr) {
-    try {
-      return InetAddress.getByName(addr).isLoopbackAddress();
-    } catch (Exception e) {
-      return false;
+    var operator = operators.find(id);
+    if (operator.isPresent()) {
+      request.setAttribute(OperatorService.REQUEST_ATTRIBUTE, operator.get());
+      request.setAttribute(RequestContext.ACTOR_ATTR, operator.get().actor());
+    } else if (!path.equals("/api/v1/me") && !path.equals("/api/v1/operators")) {
+      response.setStatus(428);
+      response.setContentType("application/problem+json");
+      response.getWriter().write("{\"status\":428,\"title\":\"OPERATOR_REQUIRED\",\"code\":\"OPERATOR_REQUIRED\",\"detail\":\"Indica el nombre del operario para continuar\"}");
+      return;
     }
-  }
-
-  private static String clean(String s) {
-    if (s == null) return null;
-    s = s.strip();
-    return s.isEmpty() ? null : (s.length() > 200 ? s.substring(0, 200) : s);
+    chain.doFilter(request, response);
   }
 }

@@ -9,8 +9,6 @@ Estado a 18/11/2026. Backend y frontend están hechos y verificados (ver `fronte
 | **Acceso de la 2ª persona (Tailscale):** configurado el 23/11/2026: Serve HTTPS privado, ACL solo miembros → servidor:443, aprobación de nuevos dispositivos y modo desatendido. HTTPS, sesión y frontend comprobados desde el servidor. Falta probar desde el segundo equipo. Caducidad desactivada solo en el servidor; el iPhone mantiene 180 días. Ver `ops/docs/tailscale/setup.md`. | Falta confirmar el acceso y la identidad desde el cliente real. Retirar el servidor de Tailscale si se pierde, se compromete o deja de usarse. |
 | **Servicio de Windows (WinSW)** que arranque la app con el sistema y la reinicie si cae. Logs rotativos en `%ProgramData%\Papeleria\logs`. | Hay que lanzar `java -jar` a mano. Si el PC se reinicia o se cierra la ventana, la app se detiene y nadie puede cobrar ni consultar saldos. |
 | **Instalador `jpackage`** con Java incluido (MSI/EXE). | Hay que tener Java 21 instalado y ejecutar el jar a mano. Sin proceso limpio de actualización. |
-| **Documentación de operación** en `ops/docs/`: faltan `instalacion.md`, `restore.md` y `reset-pin.md`. `tailscale/setup.md` ya está creado. | Nadie más sabría instalar, recuperar o restablecer el PIN. |
-| **`Papeleria.exe --reset-pin`** como ejecutable. Hoy es `java -jar papeleria-1.0.0.jar --reset-pin`. | Si olvidan el PIN, solo se arregla desde consola. |
 | **Desactivar la suspensión** del PC servidor: `powercfg /change standby-timeout-ac 0`. | Si el PC se suspende, la 2ª persona pierde acceso. |
 
 ## 2. Riesgo de pérdida de datos
@@ -53,13 +51,9 @@ Hoy hay **29 tests de backend, 27 unitarios de frontend y 21 E2E** (ver `fronten
 
 | Test pendiente | Por qué importa |
 |---|---|
-| **Bloqueo de PIN que sobrevive a un reinicio** de la aplicación. | Está guardado en BD, pero el test no reinicia el contexto. |
-| **`--reset-pin` automatizado** (hoy solo se probó a mano y a nivel de servicio). | Es la única vía si se olvida el PIN. |
 | **Cabeceras de seguridad** (`Content-Security-Policy`, `X-Frame-Options`, `Cache-Control: no-store`) en todas las rutas, y subida multipart sin `X-Requested-With`. | Hoy solo se prueba Host, Origin y la cabecera de Tailscale. |
 | **Dos personas a la vez** (dos navegadores, dos usuarios Tailscale) cobrando al mismo cliente. | Es el escenario real del negocio. Solo hay un test de concurrencia a nivel de servicio. |
 | **Filtros y paginación**: saldo bajo, inactivos, orden, páginas, filtros del historial y de la auditoría. | Muchos caminos de la interfaz sin prueba. |
-| **E2E pendientes:** devolución y ajuste con PIN, baja/reactivación, cambiar PIN, PIN bloqueado en pantalla y edición con conflicto de versión. | Los flujos con PIN más delicados solo están probados en unitarios o por API. |
-| **Tests unitarios de componentes sin cubrir:** `CustomerPicker` (flechas, Enter, Escape), `LedgerTable` (diálogo de anulación), `ImportsPage` y `SettingsPage`. | Solo `MoneyForm`, el modal de PIN y el parseo de importes tienen test unitario. |
 
 ### C. Calidad y compatibilidad
 

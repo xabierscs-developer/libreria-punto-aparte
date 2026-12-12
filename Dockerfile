@@ -3,7 +3,7 @@ WORKDIR /workspace/frontend
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
-RUN npm run build
+RUN npm test && npm run build
 
 FROM maven:3.9-eclipse-temurin-21 AS backend
 WORKDIR /workspace

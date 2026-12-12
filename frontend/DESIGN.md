@@ -32,9 +32,7 @@ Fondo blanco, tinta `#1f201d`, superficie `#f6f7f6`, secundario `#5b5c59`, acent
 
 - El importe se escribe como texto (`12,50`) y el estado guarda **céntimos enteros**; nunca `float`. La coma como único separador es siempre decimal: `1,234` es inválido (evita cobrar 1.234 € por un error de tecleo). `1.250` se lee como mil doscientos cincuenta.
 - Botón deshabilitado mientras se envía y `Idempotency-Key` estable entre reintentos, renovada tras éxito.
-- PIN en modal nativo `<dialog>`; solo vive en el estado del diálogo mientras está abierto.
 - Avisos permanentes (sin backup, saldos que no cuadran, sin conexión) arriba, con `role="alert"` o `note`.
-- El botón de operación indica el importe ("Cobrar 2,50 €") y 🔒 si pide PIN.
 - Ticket imprimible: `@media print` oculta toda la interfaz y deja 72 mm.
 
 ## Desviaciones registradas

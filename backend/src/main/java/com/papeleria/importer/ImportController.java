@@ -2,8 +2,6 @@ package com.papeleria.importer;
 
 import com.papeleria.common.RequestContext;
 import com.papeleria.export.ExportController;
-import com.papeleria.security.PinService;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Map;
@@ -23,11 +21,9 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1/imports")
 public class ImportController {
   private final ImportService service;
-  private final PinService pins;
 
-  public ImportController(ImportService service, PinService pins) {
+  public ImportController(ImportService service) {
     this.service = service;
-    this.pins = pins;
   }
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -47,12 +43,10 @@ public class ImportController {
     service.writeErrorsCsv(id, res.getOutputStream());
   }
 
-  /** Confirmar requiere PIN solo si son movimientos. */
+  /** Ejecuta la importación con el operario de la petición. */
   @PostMapping("/{id}/confirm")
-  public Map<String, Object> confirm(@PathVariable String id, HttpServletRequest req) {
-    if (service.kindOf(id) == ImportService.Kind.MOVEMENTS) {
-      pins.verifyOrThrow(req.getHeader("X-Pin"), RequestContext.actor());
-    }
+  public Map<String, Object> confirm(@PathVariable String id) {
+
     return service.confirm(id, RequestContext.actor());
   }
 

@@ -5,7 +5,6 @@ import type { LedgerEntry } from "../api/types";
 import { useIdempotencyKey } from "../hooks/useIdempotencyKey";
 import { formatCents } from "../lib/money";
 import { MoneyInput } from "./MoneyInput";
-import { usePinRunner } from "./PinDialog";
 import { useToast } from "./Toast";
 
 export type Op = "topups" | "spends" | "refunds" | "adjustments";
@@ -15,7 +14,6 @@ export const OP_INFO: Record<
   {
     title: string;
     verb: string;
-    pin: boolean;
     noteRequired: boolean;
     signed?: boolean;
   }
@@ -23,20 +21,17 @@ export const OP_INFO: Record<
   topups: {
     title: "Recarga",
     verb: "Recargar",
-    pin: false,
     noteRequired: false,
   },
-  spends: { title: "Consumo", verb: "Cobrar", pin: false, noteRequired: false },
+  spends: { title: "Consumo", verb: "Cobrar", noteRequired: false },
   refunds: {
     title: "Devolución de saldo",
     verb: "Devolver",
-    pin: true,
     noteRequired: true,
   },
   adjustments: {
     title: "Ajuste manual",
     verb: "Aplicar ajuste",
-    pin: true,
     noteRequired: true,
     signed: true,
   },
@@ -55,7 +50,6 @@ interface Props {
  * Formulario de una operación de dinero. Protecciones de mostrador:
  *  - botón deshabilitado mientras se envía (doble clic)
  *  - Idempotency-Key estable entre reintentos y renovada tras éxito
- *  - PIN pedido en modal solo para operaciones protegidas
  */
 export function MoneyForm({ customerId, op, quick, onDone }: Props) {
   const info = OP_INFO[op];
@@ -64,20 +58,16 @@ export function MoneyForm({ customerId, op, quick, onDone }: Props) {
   const key = useIdempotencyKey();
   const qc = useQueryClient();
   const { notify } = useToast();
-  const runWithPin = usePinRunner();
 
-  const send = (pin?: string) =>
+  const send = () =>
     api<LedgerEntry>(`/customers/${customerId}/${op}`, {
       body: { amountCents: cents, note: note.trim() || undefined },
       idempotencyKey: key.get(),
-      pin,
     });
 
   const m = useMutation({
-    mutationFn: async () =>
-      info.pin ? await runWithPin((pin) => send(pin)) : await send(),
+    mutationFn: send,
     onSuccess: (entry) => {
-      if (!entry) return; // PIN cancelado
       key.rotate();
       setCents(null);
       setNote("");
@@ -153,7 +143,6 @@ export function MoneyForm({ customerId, op, quick, onDone }: Props) {
         {m.isPending
           ? "Enviando…"
           : `${info.verb}${cents ? " " + formatCents(Math.abs(cents)) : ""}`}
-        {info.pin ? " 🔒" : ""}
       </button>
     </form>
   );

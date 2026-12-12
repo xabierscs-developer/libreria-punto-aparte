@@ -6,7 +6,6 @@ import type { Customer } from "../../api/types";
 import { useCustomer, useLedger } from "../../api/hooks";
 import { LedgerTable } from "../../components/LedgerTable";
 import { MoneyForm, OP_INFO, type Op } from "../../components/MoneyForm";
-import { usePinRunner } from "../../components/PinDialog";
 import { useToast } from "../../components/Toast";
 import { formatCents } from "../../lib/money";
 import { CustomerForm } from "./CustomerForm";
@@ -22,15 +21,12 @@ export function CustomerDetailPage() {
   const [editing, setEditing] = useState(false);
   const qc = useQueryClient();
   const { notify } = useToast();
-  const run = usePinRunner();
 
   const toggle = useMutation({
     mutationFn: (active: boolean) =>
-      run((pin) =>
-        api<Customer>(
-          `/customers/${id}/${active ? "reactivate" : "deactivate"}`,
-          { method: "POST", pin },
-        ),
+      api<Customer>(
+        `/customers/${id}/${active ? "reactivate" : "deactivate"}`,
+        { method: "POST" },
       ),
     onSuccess: (r) => {
       if (!r) return;
@@ -92,7 +88,6 @@ export function CustomerDetailPage() {
                 onClick={() => setOp(o)}
               >
                 {OP_INFO[o].title}
-                {OP_INFO[o].pin ? " 🔒" : ""}
               </button>
             ))}
           </div>
@@ -121,7 +116,7 @@ export function CustomerDetailPage() {
               disabled={toggle.isPending}
               onClick={() => toggle.mutate(!c.active)}
             >
-              {c.active ? "Dar de baja 🔒" : "Reactivar 🔒"}
+              {c.active ? "Dar de baja" : "Reactivar"}
             </button>
           </div>
         </div>
