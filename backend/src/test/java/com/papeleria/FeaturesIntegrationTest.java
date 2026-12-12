@@ -34,18 +34,9 @@ import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest
 class FeaturesIntegrationTest {
-  static final Path DB;
-  static {
-    try {
-      DB = Files.createTempDirectory("papeleria-feat").resolve("feat.db");
-    } catch (Exception e) {
-      throw new RuntimeException(e);
-    }
-  }
-
   @DynamicPropertySource
   static void props(DynamicPropertyRegistry r) {
-    r.add("app.db-path", () -> DB.toString());
+    MySqlTestDatabase.configure(r);
     r.add("app.allowed-hosts", () -> "localhost");
   }
 
@@ -304,7 +295,7 @@ class FeaturesIntegrationTest {
     mvc.perform(mut(post("/api/v1/backup/download"))).andExpect(status().isForbidden());
     var bytes = mvc.perform(mut(post("/api/v1/backup/download")).header("X-Pin", PIN)).andExpect(status().isOk())
         .andReturn().getResponse().getContentAsByteArray();
-    assertThat(new String(bytes, 0, 15, StandardCharsets.US_ASCII)).isEqualTo("SQLite format 3");
+    assertThat(new String(bytes, StandardCharsets.UTF_8)).contains("CREATE TABLE", "customer", "ledger_entry");
 
     Path dir = Files.createTempDirectory("papeleria-bk");
     mvc.perform(mut(put("/api/v1/settings")).header("X-Pin", PIN).contentType(MediaType.APPLICATION_JSON)
@@ -312,7 +303,7 @@ class FeaturesIntegrationTest {
         .andExpect(status().isOk());
     mvc.perform(mut(post("/api/v1/backup/run")).header("X-Pin", PIN)).andExpect(status().isOk());
     try (var files = Files.list(dir)) {
-      assertThat(files.filter(p -> p.toString().endsWith(".db")).count()).isEqualTo(1);
+      assertThat(files.filter(p -> p.toString().endsWith(".sql")).count()).isEqualTo(1);
     }
     mvc.perform(get("/api/v1/health")).andExpect(jsonPath("$.backup.configured").value(true));
   }

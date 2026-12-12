@@ -1,6 +1,6 @@
 server:
   # Tailscale Serve publica HTTPS y conecta al backend por loopback.
-  address: 127.0.0.1
+  address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8080
   # ActorFilter debe ver la IP del proxy local, no una cabecera del cliente.
   forward-headers-strategy: none
@@ -8,9 +8,13 @@ spring:
   application:
     name: papeleria
   datasource:
-    # Los DataSource los define DataSourceConfig
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/papeleria?connectionTimeZone=UTC}
+    username: ${DB_USER:papeleria}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
   flyway:
     enabled: true
+    locations: classpath:db/mysql
   jackson:
     default-property-inclusion: non_null
   servlet:

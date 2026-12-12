@@ -29,7 +29,7 @@ public class SettingsService {
 
   public Map<String, String> all() {
     var out = new LinkedHashMap<String, String>();
-    jdbc.query("SELECT key, value FROM app_setting ORDER BY key", rs -> {
+    jdbc.query("SELECT `key`, value FROM app_setting ORDER BY `key`", rs -> {
       String k = rs.getString(1);
       if (WRITABLE.contains(k) || READ_ONLY_VISIBLE.contains(k)) out.put(k, rs.getString(2));
     });
@@ -37,7 +37,7 @@ public class SettingsService {
   }
 
   public String get(String key) {
-    return jdbc.queryForObject("SELECT value FROM app_setting WHERE key = ?", String.class, key);
+    return jdbc.queryForObject("SELECT value FROM app_setting WHERE `key` = ?", String.class, key);
   }
 
   public int getInt(String key) { return Integer.parseInt(get(key)); }
@@ -46,7 +46,7 @@ public class SettingsService {
 
   public void set(String key, String value) {
     jdbc.update("""
-        UPDATE app_setting SET value = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE key = ?
+        UPDATE app_setting SET value = ?, updated_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z') WHERE `key` = ?
         """, value, key);
   }
 

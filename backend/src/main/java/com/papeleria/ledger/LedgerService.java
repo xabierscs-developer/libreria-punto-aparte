@@ -57,24 +57,24 @@ public class LedgerService {
           "El cliente está de baja");
     }
 
-    Long newBalance = jdbc.query("""
+    int updated = jdbc.update("""
         UPDATE customer_balance
            SET balance_cents = balance_cents + ?, version = version + 1,
-               last_entry_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-               updated_at    = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               last_entry_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z'),
+               updated_at    = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z')
          WHERE customer_id = ? AND balance_cents + ? >= 0
-        RETURNING balance_cents
-        """, rs -> rs.next() ? rs.getLong(1) : null,
+        """,
         c.signedCents(), c.customerId(), c.signedCents());
-    if (newBalance == null) {
+    if (updated == 0) {
       throw BusinessException.conflict("INSUFFICIENT_BALANCE", "Saldo insuficiente");
     }
 
-    Long id = jdbc.queryForObject("""
+    Long newBalance = jdbc.queryForObject("SELECT balance_cents FROM customer_balance WHERE customer_id=?", Long.class, c.customerId());
+    Long id = com.papeleria.common.SqlInsert.id(jdbc, """
         INSERT INTO ledger_entry(customer_id,type,amount_cents,balance_after_cents,
                                  idempotency_key,reverses_entry_id,note,source,import_job_id,actor_login,actor_name)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id
-        """, Long.class, c.customerId(), c.type().name(), c.signedCents(), newBalance,
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)
+        """, c.customerId(), c.type().name(), c.signedCents(), newBalance,
         c.key().toString(), c.reversesId(), c.note(), c.source().name(), c.importJobId(),
         actor.login(), actor.name());
 
@@ -90,17 +90,16 @@ public class LedgerService {
    * de idempotencia la garantiza la BD.
    */
   public void applyBulk(Cmd c, Actor actor) {
-    Long newBalance = jdbc.query("""
+    int updated = jdbc.update("""
         UPDATE customer_balance
            SET balance_cents = balance_cents + ?, version = version + 1,
-               last_entry_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-               updated_at    = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               last_entry_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z'),
+               updated_at    = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z')
          WHERE customer_id = ? AND balance_cents + ? >= 0
            AND EXISTS (SELECT 1 FROM customer WHERE id = ? AND active = 1)
-        RETURNING balance_cents
-        """, rs -> rs.next() ? rs.getLong(1) : null,
+        """,
         c.signedCents(), c.customerId(), c.signedCents(), c.customerId());
-    if (newBalance == null) {
+    if (updated == 0) {
       var active = jdbc.query("SELECT active FROM customer WHERE id = ?", (rs, i) -> rs.getInt(1), c.customerId());
       if (active.isEmpty()) throw BusinessException.notFound("Cliente");
       if (active.get(0) == 0) {
@@ -108,6 +107,7 @@ public class LedgerService {
       }
       throw BusinessException.conflict("INSUFFICIENT_BALANCE", "Saldo insuficiente");
     }
+    Long newBalance = jdbc.queryForObject("SELECT balance_cents FROM customer_balance WHERE customer_id=?", Long.class, c.customerId());
     jdbc.update("""
         INSERT INTO ledger_entry(customer_id,type,amount_cents,balance_after_cents,
                                  idempotency_key,reverses_entry_id,note,source,import_job_id,actor_login,actor_name)
@@ -158,8 +158,8 @@ public class LedgerService {
     jdbc.batchUpdate("""
         UPDATE customer_balance
            SET balance_cents = ?, version = version + 1,
-               last_entry_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-               updated_at    = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               last_entry_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z'),
+               updated_at    = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z')
          WHERE customer_id = ?
         """, updates);
   }

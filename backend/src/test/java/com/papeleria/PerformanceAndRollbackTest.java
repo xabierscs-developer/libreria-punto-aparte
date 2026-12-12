@@ -25,18 +25,9 @@ import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest
 class PerformanceAndRollbackTest {
-  static final Path DB;
-  static {
-    try {
-      DB = Files.createTempDirectory("papeleria-perf").resolve("perf.db");
-    } catch (Exception e) {
-      throw new RuntimeException(e);
-    }
-  }
-
   @DynamicPropertySource
   static void props(DynamicPropertyRegistry r) {
-    r.add("app.db-path", () -> DB.toString());
+    MySqlTestDatabase.configure(r);
     r.add("app.allowed-hosts", () -> "localhost");
   }
 

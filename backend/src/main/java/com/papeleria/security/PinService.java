@@ -92,12 +92,12 @@ public class PinService {
   }
 
   private String setting(String key) {
-    return jdbc.queryForObject("SELECT value FROM app_setting WHERE key = ?", String.class, key);
+    return jdbc.queryForObject("SELECT value FROM app_setting WHERE `key` = ?", String.class, key);
   }
 
   private void put(String key, String value) {
     jdbc.update("""
-        UPDATE app_setting SET value = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE key = ?
+        UPDATE app_setting SET value = ?, updated_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z') WHERE `key` = ?
         """, value, key);
   }
 }

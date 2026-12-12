@@ -6,11 +6,6 @@ import com.papeleria.settings.SettingsService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -25,7 +20,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -33,16 +27,16 @@ import org.springframework.stereotype.Service;
 public class BackupService {
   private static final Logger log = LoggerFactory.getLogger(BackupService.class);
   private static final Actor SYSTEM = new Actor("system", "system");
-  private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm");
-  private static final Pattern FILE = Pattern.compile("papeleria-(\\d{8})-(\\d{4})\\.db");
+  private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+  private static final Pattern FILE = Pattern.compile("papeleria-(\\d{8})-(\\d{6})-\\d+\\.sql");
 
-  private final JdbcTemplate jdbc;
+  private final org.springframework.boot.autoconfigure.jdbc.DataSourceProperties database;
   private final SettingsService settings;
   private final AuditService audit;
   private final AtomicReference<String> lastError = new AtomicReference<>();
 
-  public BackupService(JdbcTemplate jdbc, SettingsService settings, AuditService audit) {
-    this.jdbc = jdbc;
+  public BackupService(SettingsService settings, AuditService audit, org.springframework.boot.autoconfigure.jdbc.DataSourceProperties database) {
+    this.database = database;
     this.settings = settings;
     this.audit = audit;
   }
@@ -60,12 +54,37 @@ public class BackupService {
     return m;
   }
 
-  /** Copia coherente con la app en marcha (VACUUM INTO) y verificada con integrity_check. */
+  /** Copia transaccional MySQL mediante mysqldump. La restauración se verifica por separado. */
   public synchronized Path createCopy(Path dir) throws IOException {
     Files.createDirectories(dir);
-    Path target = dir.resolve("papeleria-" + NAME.format(LocalDateTime.now()) + ".db").toAbsolutePath();
-    Files.deleteIfExists(target);
-    jdbc.execute("VACUUM INTO '" + target.toString().replace("'", "''") + "'");
+    Path target = Files.createTempFile(dir, "papeleria-" + NAME.format(LocalDateTime.now()) + "-", ".sql").toAbsolutePath();
+    Path errors = Files.createTempFile("papeleria-dump-", ".log");
+    try {
+      var uri = java.net.URI.create(database.getUrl().substring(5));
+      String name = uri.getPath().substring(1);
+      var builder = new ProcessBuilder("mysqldump", "--host=" + uri.getHost(),
+          "--port=" + (uri.getPort() < 0 ? 3306 : uri.getPort()),
+          "--user=" + database.getUsername(), "--single-transaction", "--no-tablespaces",
+          "--set-gtid-purged=OFF", "--triggers", name);
+      builder.environment().put("MYSQL_PWD", database.getPassword());
+      builder.redirectOutput(target.toFile()).redirectError(errors.toFile());
+      Process process = builder.start();
+      if (!process.waitFor(5, java.util.concurrent.TimeUnit.MINUTES)) {
+        process.destroyForcibly();
+        process.waitFor();
+        throw new IOException("Tiempo agotado al crear la copia MySQL");
+      }
+      if (process.exitValue() != 0) throw new IOException("mysqldump no pudo crear la copia");
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      Files.deleteIfExists(target);
+      throw new IOException("Copia interrumpida", e);
+    } catch (IOException e) {
+      Files.deleteIfExists(target);
+      throw e;
+    } finally {
+      Files.deleteIfExists(errors);
+    }
     try {
       verify(target);
     } catch (RuntimeException | IOException e) {
@@ -76,11 +95,8 @@ public class BackupService {
   }
 
   static void verify(Path file) throws IOException {
-    try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + file);
-         Statement s = c.createStatement(); ResultSet rs = s.executeQuery("PRAGMA integrity_check")) {
-      if (!rs.next() || !"ok".equals(rs.getString(1))) throw new IOException("La copia no supera integrity_check");
-    } catch (SQLException e) {
-      throw new IOException("No se pudo verificar la copia", e);
+    if (!Files.isRegularFile(file) || Files.size(file) == 0) {
+      throw new IOException("La copia SQL está vacía");
     }
   }
 

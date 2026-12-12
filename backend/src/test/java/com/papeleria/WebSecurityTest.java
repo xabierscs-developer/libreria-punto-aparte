@@ -23,18 +23,9 @@ import org.springframework.test.web.servlet.MockMvc;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class WebSecurityTest {
   static final String TAILSCALE_HOST = "pc-servidor.tail123.ts.net";
-  static final Path DB;
-  static {
-    try {
-      DB = Files.createTempDirectory("papeleria-web").resolve("web.db");
-    } catch (Exception e) {
-      throw new RuntimeException(e);
-    }
-  }
-
   @DynamicPropertySource
   static void props(DynamicPropertyRegistry r) {
-    r.add("app.db-path", () -> DB.toString());
+    MySqlTestDatabase.configure(r);
     r.add("PAPELERIA_ALLOWED_HOSTS", () -> "localhost," + TAILSCALE_HOST + "," + TAILSCALE_HOST + ":443");
   }
 

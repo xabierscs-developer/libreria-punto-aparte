@@ -419,7 +419,7 @@ public class ImportService {
       for (RawRow r : rows) importCustomer(jobId, r.num(), parseRow(r.raw()), actor);
     }
     jdbc.update("""
-        UPDATE import_job SET status = 'EXECUTED', executed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        UPDATE import_job SET status = 'EXECUTED', executed_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z')
          WHERE id = ? AND status = 'VALIDATED'
         """, jobId);
     audit.record("IMPORT_EXECUTED", "import_job", jobId, null, Map.of("kind", kind.name(), "rows", rows.size()), actor);

@@ -35,7 +35,7 @@ public class BackupController {
     Path file = backups.createCopy(dir);
     audit.record("BACKUP_DOWNLOADED", "backup", file.getFileName(), null, null, RequestContext.actor());
     try {
-      res.setContentType("application/vnd.sqlite3");
+      res.setContentType("application/sql");
       res.setHeader("Content-Disposition", "attachment; filename=\"" + file.getFileName() + "\"");
       res.setContentLengthLong(Files.size(file));
       Files.copy(file, res.getOutputStream());

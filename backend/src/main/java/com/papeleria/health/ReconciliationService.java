@@ -30,6 +30,11 @@ public class ReconciliationService {
     this.audit = audit;
   }
 
+  private String checkTables() {
+    var rows = read.queryForList("CHECK TABLE customer, customer_balance, ledger_entry, audit_log, app_setting, import_job, import_row");
+    return rows.stream().allMatch(row -> "status".equals(row.get("Msg_type")) && "OK".equals(row.get("Msg_text"))) ? "ok" : "failed";
+  }
+
   public Status last() { return last.get(); }
 
   @EventListener(ApplicationReadyEvent.class)
@@ -47,7 +52,7 @@ public class ReconciliationService {
          WHERE b.balance_cents <> COALESCE((SELECT SUM(amount_cents) FROM ledger_entry e
                                              WHERE e.customer_id = b.customer_id), 0)
         """, Long.class);
-    String integ = integrity ? read.queryForObject("PRAGMA integrity_check", String.class)
+    String integ = integrity ? checkTables()
         : (last.get() == null ? "not-run" : last.get().integrity());
     var s = new Status(bad.isEmpty() && (!integrity || "ok".equals(integ)),
         java.time.Instant.now().toString(), bad, integ);

@@ -40,7 +40,7 @@ public class DashboardQueries {
         "SELECT COALESCE(SUM(balance_cents),0) FROM customer_balance", Long.class));
 
     List<Map<String, Object>> series = read.queryForList("""
-        SELECT date(created_at,'localtime') AS day,
+        SELECT DATE(CONVERT_TZ(STR_TO_DATE(created_at,'%Y-%m-%dT%H:%i:%s.%fZ'),'+00:00','Europe/Madrid')) AS day,
                COALESCE(SUM(CASE WHEN effective_type='TOPUP' THEN amount_cents END),0)  AS topupsCents,
               -COALESCE(SUM(CASE WHEN effective_type='SPEND' THEN amount_cents END),0)  AS spendsCents
           FROM v_ledger_effective
@@ -76,7 +76,7 @@ public class DashboardQueries {
          WHERE c.active = 1 AND b.balance_cents > 0 AND b.balance_cents <= ?
         """, Long.class, low));
     out.put("averageTicketCents", read.queryForObject("""
-        SELECT COALESCE(CAST(ROUND(AVG(-e.amount_cents)) AS INTEGER),0) FROM ledger_entry e
+        SELECT COALESCE(CAST(ROUND(AVG(-e.amount_cents)) AS SIGNED),0) FROM ledger_entry e
          WHERE e.type = 'SPEND' AND e.created_at >= ? AND e.created_at < ?
            AND NOT EXISTS (SELECT 1 FROM ledger_entry r WHERE r.reverses_entry_id = e.id)
         """, Long.class, from, to));

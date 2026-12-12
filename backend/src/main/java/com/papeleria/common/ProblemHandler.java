@@ -57,7 +57,7 @@ public class ProblemHandler {
   @ExceptionHandler(DataAccessException.class)
   ResponseEntity<ProblemDetail> dataAccess(DataAccessException e) {
     for (Throwable t = e; t != null; t = t.getCause()) {
-      if (t.getMessage() != null && t.getMessage().contains("UNIQUE constraint failed")) {
+      if (t.getMessage() != null && (t.getMessage().contains("UNIQUE constraint failed") || (t instanceof java.sql.SQLException sql && sql.getErrorCode() == 1062))) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(HttpStatus.CONFLICT, "DUPLICATE",
             "Valor duplicado (código o documento ya existe)"));
       }
