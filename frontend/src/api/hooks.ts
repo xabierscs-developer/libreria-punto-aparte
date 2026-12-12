@@ -5,7 +5,7 @@ import type { Customer, LedgerPage } from "../api/types";
 export function useCustomer(id: number | undefined) {
   return useQuery({
     queryKey: ["customer", id],
-    queryFn: () => api<Customer>(`/customers/${id}`),
+    queryFn: ({ signal }) => api<Customer>(`/customers/${id}`, { signal }),
     enabled: id !== undefined && Number.isFinite(id),
   });
 }
@@ -16,7 +16,7 @@ export function useLedger(
 ) {
   return useQuery({
     queryKey: ["ledger", params],
-    queryFn: () => api<LedgerPage>(`/ledger${qs(params)}`),
+    queryFn: ({ signal }) => api<LedgerPage>(`/ledger${qs(params)}`, { signal }),
     enabled,
     placeholderData: (prev) => prev,
   });

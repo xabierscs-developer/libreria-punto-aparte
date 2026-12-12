@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, friendly } from "../api/client";
-import type { LedgerEntry } from "../api/types";
+import type { Customer, LedgerEntry } from "../api/types";
 import { useIdempotencyKey } from "../hooks/useIdempotencyKey";
 import { formatCents } from "../lib/money";
 import { MoneyInput } from "./MoneyInput";
@@ -67,7 +67,11 @@ export function MoneyForm({ customerId, op, quick, onDone }: Props) {
 
   const m = useMutation({
     mutationFn: send,
-    onSuccess: (entry) => {
+    onSuccess: async (entry) => {
+      await qc.cancelQueries({ queryKey: ["customer", customerId] });
+      qc.setQueryData<Customer>(["customer", customerId], (customer) => customer
+        ? { ...customer, balanceCents: entry.balanceAfterCents }
+        : customer);
       key.rotate();
       setCents(null);
       setNote("");
