@@ -1,14 +1,11 @@
 # Dependencias y compilados
 node_modules/
 backend/target/
-frontend/dist/
 
-# Build de React copiado al backend (se regenera con construir.bat)
+# Salida del despliegue anterior con frontend integrado.
 backend/src/main/resources/static/
 
 # Resultados de tests
-frontend/test-results/
-frontend/playwright-report/
 backend/target/surefire-reports/
 
 # Base de datos y datos locales (nunca subir saldos de clientes)

@@ -1,29 +1,25 @@
-# Librería Punto Aparte
+# Librería Punto Aparte · backend
 
-Gestión de clientes y saldo prepago con Java 21, Spring Boot, React y MySQL 8.4.
+Servicio Java 21, Spring Boot y MySQL 8.4 para clientes y saldo prepago. La interfaz React vive en el repositorio `spa-libreriapuntoaparte`.
 
-## Servidor Debian
+## API de app-hub
 
-El repositorio app-hub contiene el contrato OpenAPI y Docker Compose para PRE y PRO. Coloca ambos repositorios en carpetas hermanas y sigue las instrucciones de app-hub. El Dockerfile construye el frontend dentro del jar y ejecuta la aplicación con un usuario sin privilegios.
+El contrato está en `app-hub/apps/libreria-punto-aparte/openapi.yaml`. Maven descarga la revisión fijada en `apphub.revision` dentro de `backend/pom.xml` y OpenAPI Generator genera las interfaces Spring en `backend/target/generated-sources/openapi`. Los controladores implementan esas interfaces. Las rutas y los parámetros HTTP proceden del contrato.
 
-## Desarrollo
+`backend/openapi-generator-config.json` conecta los modelos de negocio existentes con los esquemas del contrato. Las pruebas comprueban que todas las operaciones generadas están registradas en Spring y que los controladores usan sus rutas. La SPA fija la misma revisión en `api-contract.json` y genera su cliente TypeScript Fetch.
 
-Configura DB_URL (jdbc:mysql://127.0.0.1:3306/papeleria?connectionTimeZone=UTC), DB_USER y DB_PASSWORD para una base MySQL vacía. El usuario necesita permisos sobre esa base para las migraciones, vistas y triggers. Con binary logging activo, MySQL debe permitir crear triggers mediante log_bin_trust_function_creators=1, como hace Compose. Flyway crea el esquema al arrancar.
+## Construcción y servidor
 
-Construye el frontend con npm ci y npm run build desde frontend. Ejecuta mvn package desde backend. Inicia el jar con Java 21. El modo local escucha en 127.0.0.1:8080. Para las copias SQL también se necesita mysqldump, incluido en la imagen Docker.
+Desde la raíz, `docker build -t libreria-backend .` construye la API. El Dockerfile contiene una etapa `test` para ejecutar las pruebas contra una instancia MySQL temporal.
 
-## Pruebas
+Configura `DB_URL`, `DB_USER` y `DB_PASSWORD` para ejecutar el jar directamente. `mvn -f backend/pom.xml package` descarga el contrato, genera las interfaces y compila el servicio. MySQL debe permitir crear los triggers de las migraciones. Compose configura esta opción.
 
-Docker permite ejecutar las pruebas contra MySQL real. Construye la etapa test con docker build --target test -t libreria-test . y ejecútala en una red que pueda alcanzar un MySQL de pruebas. Configura TEST_MYSQL_URL (URL JDBC del servidor terminada en /) y MYSQL_ROOT_PASSWORD. Cada clase de integración crea una base independiente con prefijo papeleria_test_. Usa una instancia MySQL temporal dedicada.
+El repositorio app-hub contiene el despliegue conjunto con servicios separados para la SPA, el backend y MySQL. Sitúa `app-hub`, `libreria-punto-aparte` y `spa-libreriapuntoaparte` en carpetas hermanas y sigue las instrucciones de app-hub. Nginx en la SPA reenvía `/api/` al backend y conserva las cookies y las descargas.
 
-## Datos existentes
+## Operarios y datos
 
-La base SQLite anterior necesita una importación de datos a MySQL. Conserva el fichero original y verifica clientes, movimientos, saldos y ajustes antes de pasar a PRO. Las migraciones históricas SQLite se conservan en db/migration. El servidor utiliza db/mysql.
+El primer acceso solicita el nombre del operario. El navegador lo recuerda durante un año mediante una cookie HttpOnly. «Cambiar operario» permite utilizar un puesto compartido. Los movimientos y la auditoría guardan el identificador y nombre del autor. Las tareas automáticas se registran como `system`.
 
-## Operarios
+Flyway aplica las migraciones de `db/mysql` sobre MySQL. El historial conserva sus autores anteriores. Las bases SQLite requieren una importación de datos antes del cambio a producción. Las migraciones históricas se conservan en `db/migration`.
 
-En el primer acceso, introduce el nombre del operario. El navegador lo recuerda durante un año mediante una cookie HttpOnly. En un puesto compartido, utiliza «Cambiar operario» antes de continuar con otra persona. Los nombres se guardan en `users`. Los movimientos y la auditoría conservan el identificador y el nombre de quien realizó la operación. Las tareas automáticas se registran como `system`.
-
-La identificación se realiza mediante el nombre declarado. La migración V2 crea la tabla y retira la configuración anterior del PIN. El historial existente conserva los autores que ya tenía registrados.
-
-Los lanzadores y los scripts de Windows se han retirado. El arranque y la construcción se realizan con Docker Compose y el Dockerfile.
+Las copias de seguridad utilizan `mysqldump`, incluido en la imagen. Se descargan como SQL y pueden guardarse automáticamente en `/backups`.

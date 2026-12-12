@@ -1,27 +1,19 @@
 package com.papeleria.customer;
 
+import com.papeleria.contract.api.CustomersApi;
+import org.springframework.http.ResponseEntity;
+
 import com.papeleria.common.BusinessException;
 import com.papeleria.common.RequestContext;
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/customers")
-public class CustomerController {
+public class CustomerController implements CustomersApi {
   private final CustomerService service;
 
   public CustomerController(CustomerService service) { this.service = service; }
@@ -35,36 +27,37 @@ public class CustomerController {
     CustomerService.Input toInput() { return new CustomerService.Input(code, name, phone, document, notes); }
   }
 
-  @GetMapping
-  public CustomerService.Page list(@RequestParam(required = false) String q,
-                                   @RequestParam(required = false) Boolean active,
-                                   @RequestParam(defaultValue = "false") boolean lowBalance,
-                                   @RequestParam(required = false) Integer inactiveDays,
-                                   @RequestParam(defaultValue = "0") int page,
-                                   @RequestParam(defaultValue = "50") int size,
-                                   @RequestParam(required = false) String sort) {
-    return service.list(q, active, lowBalance, inactiveDays, page, size, sort);
+  @Override
+  public ResponseEntity<CustomerService.Page> listCustomers(String q,
+                                   Boolean active,
+                                   Boolean lowBalance,
+                                   Integer inactiveDays,
+                                   String sort, Integer page, Integer size) {
+    return ResponseEntity.ok(service.list(q, active, lowBalance, inactiveDays, page, size, sort));
   }
 
-  @GetMapping("/suggest")
-  public List<Map<String, Object>> suggest(@RequestParam String q) {
-    return service.suggest(q);
+  @Override
+  public ResponseEntity<List<com.papeleria.contract.model.Suggestion>> suggestCustomers(String q) {
+    return ResponseEntity.ok(service.suggest(q).stream().map(row -> new com.papeleria.contract.model.Suggestion()
+        .id(((Number) row.get("id")).longValue()).code((String) row.get("code"))
+        .name((String) row.get("name")).phone((String) row.get("phone"))
+        .balanceCents(((Number) row.get("balanceCents")).longValue())).toList());
   }
 
-  @PostMapping
-  public ResponseEntity<Customer> create(@RequestBody @Valid CustomerReq r) {
+  @Override
+  public ResponseEntity<Customer> createCustomer(CustomerReq r) {
     return ResponseEntity.status(HttpStatus.CREATED).body(service.create(r.toInput(), RequestContext.actor()));
   }
 
-  @GetMapping("/{id}")
-  public ResponseEntity<Customer> get(@PathVariable long id) {
+  @Override
+  public ResponseEntity<Customer> getCustomer(Long id) {
     var c = service.get(id);
     return ResponseEntity.ok(c);
   }
 
-  @PutMapping("/{id}")
-  public ResponseEntity<Customer> update(@PathVariable long id, @RequestHeader("If-Match") String ifMatch,
-                                         @RequestBody @Valid CustomerReq r) {
+  @Override
+  public ResponseEntity<Customer> updateCustomer(Long id, String ifMatch,
+                                         CustomerReq r) {
     long version;
     try {
       version = Long.parseLong(ifMatch.replace("\"", "").replace("W/", "").strip());
@@ -75,13 +68,13 @@ public class CustomerController {
     return ResponseEntity.ok(c);
   }
 
-  @PostMapping("/{id}/deactivate")
-  public Customer deactivate(@PathVariable long id) {
-    return service.setActive(id, false, RequestContext.actor());
+  @Override
+  public ResponseEntity<Customer> deactivateCustomer(Long id) {
+    return ResponseEntity.ok(service.setActive(id, false, RequestContext.actor()));
   }
 
-  @PostMapping("/{id}/reactivate")
-  public Customer reactivate(@PathVariable long id) {
-    return service.setActive(id, true, RequestContext.actor());
+  @Override
+  public ResponseEntity<Customer> reactivateCustomer(Long id) {
+    return ResponseEntity.ok(service.setActive(id, true, RequestContext.actor()));
   }
 }

@@ -1,14 +1,14 @@
 package com.papeleria.health;
 
+import com.papeleria.contract.api.HealthApi;
+import org.springframework.http.ResponseEntity;
+
 import com.papeleria.backup.BackupService;
 import java.util.Map;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1")
-public class HealthController {
+public class HealthController implements HealthApi {
   private final ReconciliationService reconciliation;
   private final BackupService backups;
 
@@ -17,12 +17,12 @@ public class HealthController {
     this.backups = backups;
   }
 
-  @GetMapping("/health")
-  public Map<String, Object> health() {
+  public record HealthResponse(String status, Object reconciliation, Map<String, Object> backup) {}
+
+  @Override
+  public ResponseEntity<HealthResponse> getHealth() {
     var r = reconciliation.last();
-    return Map.of(
-        "status", r == null || r.ok() ? "UP" : "DEGRADED",
-        "reconciliation", r == null ? "pending" : r,
-        "backup", backups.status());
+    return ResponseEntity.ok(new HealthResponse(r == null || r.ok() ? "UP" : "DEGRADED",
+        r == null ? "pending" : r, backups.status()));
   }
 }

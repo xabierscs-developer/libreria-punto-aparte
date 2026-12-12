@@ -13,6 +13,8 @@
   <version>1.0.0</version>
   <properties>
     <java.version>21</java.version>
+    <apphub.revision>2ad170a7073d717a712651641c93ef4e5fbbde30</apphub.revision>
+    <apphub.contractSpec>https://raw.githubusercontent.com/xabierscs-developer/app-hub/${apphub.revision}/apps/libreria-punto-aparte/openapi.yaml</apphub.contractSpec>
   </properties>
   <dependencies>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
@@ -28,6 +30,22 @@
   </dependencies>
   <build>
     <plugins>
+      <plugin>
+        <groupId>org.openapitools</groupId>
+        <artifactId>openapi-generator-maven-plugin</artifactId>
+        <version>7.28.0</version>
+        <executions><execution><goals><goal>generate</goal></goals></execution></executions>
+        <configuration>
+          <inputSpec>${apphub.contractSpec}</inputSpec>
+          <generatorName>spring</generatorName>
+          <configurationFile>${project.basedir}/openapi-generator-config.json</configurationFile>
+          <generateSupportingFiles>false</generateSupportingFiles>
+          <generateApiTests>false</generateApiTests>
+          <generateModelTests>false</generateModelTests>
+          <generateApiDocumentation>false</generateApiDocumentation>
+          <generateModelDocumentation>false</generateModelDocumentation>
+        </configuration>
+      </plugin>
       <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>
     </plugins>
   </build>

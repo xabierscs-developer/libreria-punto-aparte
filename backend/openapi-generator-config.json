@@ -1,0 +1,41 @@
+{
+  "apiPackage": "com.papeleria.contract.api",
+  "modelPackage": "com.papeleria.contract.model",
+  "schemaMappings": {
+    "Customer": "com.papeleria.customer.Customer",
+    "CustomerInput": "com.papeleria.customer.CustomerController.CustomerReq",
+    "CustomerPage": "com.papeleria.customer.CustomerService.Page",
+    "LedgerEntry": "com.papeleria.ledger.LedgerEntry",
+    "LedgerPage": "com.papeleria.ledger.LedgerQueries.Result",
+    "EntryType": "com.papeleria.ledger.EntryType",
+    "MoneyInput": "com.papeleria.ledger.LedgerController.MoneyReq",
+    "RefundInput": "com.papeleria.ledger.LedgerController.NoteMoneyReq",
+    "AdjustInput": "com.papeleria.ledger.LedgerController.AdjustReq",
+    "ReasonInput": "com.papeleria.ledger.LedgerController.ReasonReq",
+    "OperatorInput": "com.papeleria.operator.OperatorController.IdentifyRequest",
+    "AuditPage": "com.papeleria.audit.AuditQueries.Page",
+    "Me": "com.papeleria.operator.OperatorController.Me",
+    "Health": "com.papeleria.health.HealthController.HealthResponse",
+    "BackupStatus": "com.papeleria.backup.BackupController.BackupStatus",
+    "BackupResult": "com.papeleria.backup.BackupController.BackupResult",
+    "Receipt": "com.papeleria.export.ReceiptController.Receipt",
+    "ImportJob": "com.papeleria.importer.ImportController.ImportResponse",
+    "DashboardSummary": "com.papeleria.dashboard.DashboardController.DashboardResponse"
+  },
+  "additionalProperties": {
+    "interfaceOnly": true,
+    "skipDefaultInterface": true,
+    "useSpringBoot3": true,
+    "useTags": true,
+    "annotationLibrary": "none",
+    "documentationProvider": "none",
+    "openApiNullable": false,
+    "hideGenerationTimestamp": true,
+    "useBeanValidation": true,
+    "useResponseEntity": true,
+    "requestMappingMode": "api_interface",
+    "performBeanValidation": false,
+    "enumUnknownDefaultCase": false,
+    "unhandledException": true
+  }
+}

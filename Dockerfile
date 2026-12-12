@@ -1,15 +1,8 @@
-FROM node:22-bookworm-slim AS frontend
-WORKDIR /workspace/frontend
-COPY frontend/package*.json ./
-RUN npm ci
-COPY frontend/ ./
-RUN npm test && npm run build
-
 FROM maven:3.9-eclipse-temurin-21 AS backend
 WORKDIR /workspace
 COPY backend/pom.xml ./pom.xml
+COPY backend/openapi-generator-config.json ./openapi-generator-config.json
 COPY backend/src ./src
-COPY --from=frontend /workspace/backend/src/main/resources/static ./src/main/resources/static
 RUN mvn -B package -DskipTests
 
 FROM backend AS test
