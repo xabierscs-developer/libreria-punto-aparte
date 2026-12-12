@@ -19,7 +19,9 @@ class ApiContractIntegrationTest {
   static void properties(DynamicPropertyRegistry registry) {
     MySqlTestDatabase.configure(registry);
   }
-  @Autowired RequestMappingHandlerMapping mappings;
+  @Autowired
+  @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
+  RequestMappingHandlerMapping mappings;
   @Autowired Environment environment;
 
   @Test
@@ -35,7 +37,9 @@ class ApiContractIntegrationTest {
       for (var method : api.getDeclaredMethods()) {
         var route = method.getAnnotation(RequestMapping.class);
         if (route == null) continue;
-        for (var verb : route.method()) for (var path : route.value()) expected.add(verb + " " + root + path);
+        for (var verb : route.method()) {
+          for (var path : route.value()) expected.add(verb + " " + root + path);
+        }
       }
     }
     var actual = new HashSet<String>();
