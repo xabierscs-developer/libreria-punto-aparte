@@ -32,6 +32,7 @@ La imagen arranca con `SPRING_PROFILES_ACTIVE=prod`: escucha en `0.0.0.0:8080`, 
 | `DB_PASSWORD` o `DB_PASSWORD_FILE` | Contraseña directa, o ruta a un fichero (secretos de Docker/Compose). Además se carga `configtree` desde `SECRETS_DIR` (por defecto `/run/secrets/`): un fichero `DB_PASSWORD` allí también vale. |
 | `PAPELERIA_ALLOWED_HOSTS` | Hosts permitidos (cabecera `Host`), separados por comas, con puerto si no es el estándar. Debe incluir el host público (p. ej. `libreria.tailnet.ts.net`). |
 | `SERVER_ADDRESS` | Interfaz de escucha (`0.0.0.0` en prod, `127.0.0.1` fuera de prod). |
+| `PAPELERIA_OPERATOR_COOKIE` | Nombre de la cookie del operario (defecto `papeleria_operator`; `[A-Za-z0-9_-]{1,64}`). PRE usa otro nombre porque PRO y PRE comparten hostname y las cookies no se aíslan por puerto. |
 | `JAVA_TOOL_OPTIONS` | Por defecto `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError`. Con más de 2 CPU / 2 GB cambia a `-XX:+UseG1GC`. |
 
 ### Detrás de un proxy

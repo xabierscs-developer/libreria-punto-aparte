@@ -34,7 +34,7 @@ public class ActorFilter extends OncePerRequestFilter {
     String id = null;
     if (request.getCookies() != null) {
       for (var cookie : request.getCookies()) {
-        if (OperatorService.COOKIE.equals(cookie.getName())) id = cookie.getValue();
+        if (operators.cookieName().equals(cookie.getName())) id = cookie.getValue();
       }
     }
     var operator = operators.find(id);

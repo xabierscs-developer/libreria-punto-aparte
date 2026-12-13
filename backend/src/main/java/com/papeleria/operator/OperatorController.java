@@ -33,7 +33,7 @@ public class OperatorController implements OperatorsApi {
   @Override
   public ResponseEntity<Me> identifyOperator(IdentifyRequest body) {
     var operator = operators.identify(body.name());
-    var cookie = ResponseCookie.from(OperatorService.COOKIE, operator.id())
+    var cookie = ResponseCookie.from(operators.cookieName(), operator.id())
         .httpOnly(true).secure(request.isSecure()).sameSite("Lax").path("/")
         .maxAge(Duration.ofDays(365)).build();
     response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
