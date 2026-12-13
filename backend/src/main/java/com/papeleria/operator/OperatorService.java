@@ -19,10 +19,17 @@ public class OperatorService {
   }
   private final JdbcTemplate jdbc;
   private final AuditService audit;
-  public OperatorService(JdbcTemplate jdbc, AuditService audit) {
+  private final String cookieName;
+  public OperatorService(JdbcTemplate jdbc, AuditService audit,
+      @org.springframework.beans.factory.annotation.Value("${papeleria.operator-cookie:" + COOKIE + "}") String cookieName) {
+    if (!cookieName.matches("[A-Za-z0-9_-]{1,64}")) {
+      throw new IllegalStateException("papeleria.operator-cookie debe cumplir [A-Za-z0-9_-]{1,64}");
+    }
     this.jdbc = jdbc;
     this.audit = audit;
+    this.cookieName = cookieName;
   }
+  public String cookieName() { return cookieName; }
   public Optional<Operator> find(String id) {
     if (id == null || !id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) return Optional.empty();
     return jdbc.query("SELECT id, name FROM users WHERE id=?",
