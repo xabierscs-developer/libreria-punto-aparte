@@ -1,6 +1,6 @@
 # CI/CD: PR -> tests + calidad; develop -> build + deploy PRE; main / tag vX.Y.Z -> build, PRE, aprobación manual, PRO.
-# Los workflows reutilizables viven en app-hub y se referencian por rama (@develop). Cuando estén estables,
-# fíjalos a un tag inmutable (p. ej. @v1.0.0) o a un SHA de commit.
+# Reutilizables fijados a un SHA revisado de app-hub; actualizar mediante PR.
+# Los secretos de deploy y Tailscale se leen exclusivamente desde los environments.
 name: ci-cd
 on:
   pull_request:
@@ -8,16 +8,28 @@ on:
     branches: [develop, main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
+    inputs:
+      source-ref:
+        description: Rama a probar en PRE (ejecutar este workflow desde develop protegido)
+        type: string
+        required: true
+        default: develop
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-cd-${{ github.ref }}
+  group: ci-cd-${{ github.event_name == 'workflow_dispatch' && inputs.source-ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  source:
+    uses: xabierscs-developer/app-hub/.github/workflows/resolve-source.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
+    with:
+      source-ref: ${{ inputs.source-ref || '' }}
+
   test:
+    needs: [source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -35,6 +47,9 @@ jobs:
           --health-retries=30
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
       - name: Build test image
         run: docker build --target test -t libreria-test .
       - name: Verify against MySQL
@@ -50,18 +65,21 @@ jobs:
         if: github.event_name == 'pull_request'
         run: docker build -t libreria-server .
   quality:
-    uses: xabierscs-developer/app-hub/.github/workflows/quality.yaml@develop
+    needs: [source]
+    uses: xabierscs-developer/app-hub/.github/workflows/quality.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
     permissions:
       contents: read
       security-events: write
       actions: read
     with:
+      source-sha: ${{ needs.source.outputs.sha }}
+      source-ref: ${{ needs.source.outputs.ref }}
       codeql-language: java-kotlin
 
   image:
     needs: [test, quality]
     if: github.event_name == 'push'
-    uses: xabierscs-developer/app-hub/.github/workflows/build-image.yaml@develop
+    uses: xabierscs-developer/app-hub/.github/workflows/build-image.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
     permissions:
       contents: read
       packages: write
@@ -70,35 +88,58 @@ jobs:
       image-name: ghcr.io/xabierscs-developer/libreria-punto-aparte
       test-target: test
 
+  manual-image:
+    needs: [source, test, quality]
+    if: github.event_name == 'workflow_dispatch'
+    uses: xabierscs-developer/app-hub/.github/workflows/build-pre-image.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      source-sha: ${{ needs.source.outputs.sha }}
+      source-ref: ${{ needs.source.outputs.ref }}
+      test-target: test
+
+  manual-pre:
+    needs: [source, manual-image]
+    if: github.event_name == 'workflow_dispatch'
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
+    with:
+      hub-ref: 9f13045fcc37b938fd629c192399b5074a37f9e4
+      app: libreria
+      env: pre
+      images: ${{ needs.manual-image.outputs.image }}
+      source-sha: ${{ needs.source.outputs.sha }}
+      source-ref: ${{ needs.source.outputs.ref }}
+    secrets:
+      HUB_READ_TOKEN: ${{ secrets.HUB_READ_TOKEN }}
+
   deploy-pre:
     needs: [image]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@develop
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
     permissions:
       contents: read
     with:
+      hub-ref: 9f13045fcc37b938fd629c192399b5074a37f9e4
       app: libreria
       env: pre
       images: ${{ needs.image.outputs.image }}
     secrets:
-      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-      TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
-      DEPLOY_TOKEN_PRE: ${{ secrets.DEPLOY_TOKEN_PRE }}
       HUB_READ_TOKEN: ${{ secrets.HUB_READ_TOKEN }}
 
   # El entorno `production` exige aprobación manual (Required reviewers); el despliegue comprueba y revierte si falla.
   deploy-pro:
     needs: [image, deploy-pre]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@develop
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
     permissions:
       contents: read
     with:
+      hub-ref: 9f13045fcc37b938fd629c192399b5074a37f9e4
       app: libreria
       env: pro
       images: ${{ needs.image.outputs.image }}
     secrets:
-      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-      TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
-      DEPLOY_TOKEN_PRO: ${{ secrets.DEPLOY_TOKEN_PRO }}
       HUB_READ_TOKEN: ${{ secrets.HUB_READ_TOKEN }}
