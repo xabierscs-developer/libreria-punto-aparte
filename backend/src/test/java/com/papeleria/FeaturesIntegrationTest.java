@@ -151,6 +151,16 @@ class FeaturesIntegrationTest {
   }
 
   @Test
+  void importCustomersAllowsNegativeInitialBalance() throws Exception {
+    String csv = "code;name;initial_balance\nNEG1;Cliente con deuda;-7,50\n";
+    var job = json(upload("CUSTOMERS", "clientes-negativo.csv", csv.getBytes(StandardCharsets.UTF_8)));
+    assertThat(job.get("errorRows").asInt()).isZero();
+    mvc.perform(mut(post("/api/v1/imports/" + job.get("id").asText() + "/confirm")))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("EXECUTED"));
+    assertThat(customerByCode("NEG1").get("balanceCents").asLong()).isEqualTo(-750);
+  }
+
+  @Test
   void importWithErrorsCannotBeConfirmed() throws Exception {
     String csv = "code,name,initial_balance\nE1,Uno,1.234\nE1,Dos,5\n,Sin código,\n";
     var res = upload("CUSTOMERS", "malo.csv", csv.getBytes(StandardCharsets.UTF_8));
@@ -184,21 +194,17 @@ class FeaturesIntegrationTest {
   }
 
   @Test
-  void importMovementsChecksAccumulatedBalance() throws Exception {
+  void importMovementsAllowsNegativeBalance() throws Exception {
     createCustomer("MV1", "Mov Uno");
-    String bad = "row_id,customer_code,type,amount,note\nbad-1,MV1,TOPUP,5.00,x\nbad-2,MV1,SPEND,9.00,y\n";
-    var badJob = json(upload("MOVEMENTS", "mov-bad.csv", bad.getBytes(StandardCharsets.UTF_8)));
-    assertThat(badJob.get("errorRows").asInt()).isEqualTo(1);
-    assertThat(badJob.get("errors").get(0).get("errors").get(0).get("message").asText()).contains("saldo insuficiente");
-
-    String ok = "row_id,customer_code,type,amount,note\nok-1,MV1,TOPUP,10.00,recarga\nok-2,MV1,SPEND,2.50,compra\n";
-    var job = json(upload("MOVEMENTS", "mov-ok.csv", ok.getBytes(StandardCharsets.UTF_8)));
+    String csv = "row_id,customer_code,type,amount,note\nneg-1,MV1,TOPUP,5.00,x\nneg-2,MV1,SPEND,9.00,y\n";
+    var job = json(upload("MOVEMENTS", "mov-neg.csv", csv.getBytes(StandardCharsets.UTF_8)));
+    assertThat(job.get("errorRows").asInt()).isZero();
     String id = job.get("id").asText();
     mvc.perform(mut(post("/api/v1/imports/" + id + "/confirm"))).andExpect(status().isOk());
-    assertThat(customerByCode("MV1").get("balanceCents").asLong()).isEqualTo(750);
+    assertThat(customerByCode("MV1").get("balanceCents").asLong()).isEqualTo(-400);
 
     // misma row_id en otro fichero distinto: se detecta como ya importada
-    String dup = "row_id,customer_code,type,amount,note\nok-1,MV1,TOPUP,10.00,otra vez\n";
+    String dup = "row_id,customer_code,type,amount,note\nneg-1,MV1,TOPUP,10.00,otra vez\n";
     var dupJob = json(upload("MOVEMENTS", "mov-dup.csv", dup.getBytes(StandardCharsets.UTF_8)));
     assertThat(dupJob.get("errorRows").asInt()).isEqualTo(1);
   }

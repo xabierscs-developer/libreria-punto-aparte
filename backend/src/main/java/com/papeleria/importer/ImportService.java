@@ -248,8 +248,7 @@ public class ImportService {
       if (!bal.isEmpty()) {
         try {
           long cents = Money.parse(bal);
-          if (cents < 0) r.err("initial_balance", "no puede ser negativo");
-          else v.put("initial_cents", String.valueOf(cents));
+          v.put("initial_cents", String.valueOf(cents));
         } catch (IllegalArgumentException e) {
           r.err("initial_balance", e.getMessage());
         }
@@ -257,7 +256,7 @@ public class ImportService {
     }
   }
 
-  private record Cust(long id, boolean active, long balance) {}
+  private record Cust(boolean active) {}
 
   private static final DateTimeFormatter MOVEMENT_DATE =
       DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
@@ -271,13 +270,9 @@ public class ImportService {
 
   private void validateMovements(List<RowData> rows) {
     Map<String, Cust> byCode = new HashMap<>();
-    jdbc.query("""
-        SELECT c.code, c.id, c.active, b.balance_cents
-          FROM customer c JOIN customer_balance b ON b.customer_id = c.id
-        """, rs -> {
-      byCode.put(rs.getString(1), new Cust(rs.getLong(2), rs.getInt(3) == 1, rs.getLong(4)));
+    jdbc.query("SELECT code, active FROM customer", rs -> {
+      byCode.put(rs.getString(1), new Cust(rs.getInt(2) == 1));
     });
-    Map<Long, Long> running = new HashMap<>();
     Set<String> rowIds = new HashSet<>();
     for (RowData r : rows) {
       var v = r.values;
@@ -316,12 +311,6 @@ public class ImportService {
         }
       }
       if (v.get("note").length() > 500) r.err("note", "máximo 500 caracteres");
-      if (r.errors.isEmpty() && cust != null) {
-        long signed = type.equals("TOPUP") ? cents : -cents;
-        long next = running.getOrDefault(cust.id(), cust.balance()) + signed;
-        if (next < 0) r.err("amount", "saldo insuficiente (saldo acumulado: " + Money.format(next) + ")");
-        else running.put(cust.id(), next);
-      }
     }
   }
 
@@ -449,9 +438,11 @@ public class ImportService {
     long id = customers.createBulk(new CustomerService.Input(v.get("code"), v.get("name"), v.get("phone"),
         v.get("document"), v.get("notes")));
     String cents = v.get("initial_cents");
-    if (cents != null && !cents.isEmpty() && Long.parseLong(cents) > 0) {
-      ledger.applyBulk(new LedgerService.Cmd(Ids.v5(jobId + ":" + num), id, EntryType.TOPUP,
-          Long.parseLong(cents), "Saldo inicial importado", Source.IMPORT, null, jobId), actor);
+    if (cents != null && !cents.isEmpty() && Long.parseLong(cents) != 0) {
+      long value = Long.parseLong(cents);
+      ledger.applyBulk(new LedgerService.Cmd(Ids.v5(jobId + ":" + num), id,
+          value > 0 ? EntryType.TOPUP : EntryType.ADJUST, value, "Saldo inicial importado",
+          Source.IMPORT, null, jobId), actor);
     }
   }
 
