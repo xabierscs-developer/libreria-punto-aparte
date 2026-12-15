@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   source:
-    uses: xabierscs-developer/app-hub/.github/workflows/resolve-source.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
+    uses: xabierscs-developer/app-hub/.github/workflows/resolve-source.yaml@15b50ff31d2952395e08dea73158d36fc305f594
     with:
       source-ref: ${{ inputs.source-ref || '' }}
 
@@ -66,7 +66,7 @@ jobs:
         run: docker build -t libreria-server .
   quality:
     needs: [source]
-    uses: xabierscs-developer/app-hub/.github/workflows/quality.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
+    uses: xabierscs-developer/app-hub/.github/workflows/quality.yaml@15b50ff31d2952395e08dea73158d36fc305f594
     permissions:
       contents: read
       security-events: write
@@ -79,7 +79,7 @@ jobs:
   image:
     needs: [test, quality]
     if: github.event_name == 'push'
-    uses: xabierscs-developer/app-hub/.github/workflows/build-image.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
+    uses: xabierscs-developer/app-hub/.github/workflows/build-image.yaml@15b50ff31d2952395e08dea73158d36fc305f594
     permissions:
       contents: read
       packages: write
@@ -91,7 +91,7 @@ jobs:
   manual-image:
     needs: [source, test, quality]
     if: github.event_name == 'workflow_dispatch'
-    uses: xabierscs-developer/app-hub/.github/workflows/build-pre-image.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
+    uses: xabierscs-developer/app-hub/.github/workflows/build-pre-image.yaml@15b50ff31d2952395e08dea73158d36fc305f594
     permissions:
       contents: read
       packages: write
@@ -104,42 +104,51 @@ jobs:
   manual-pre:
     needs: [source, manual-image]
     if: github.event_name == 'workflow_dispatch'
-    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@15b50ff31d2952395e08dea73158d36fc305f594
     with:
-      hub-ref: 9f13045fcc37b938fd629c192399b5074a37f9e4
+      hub-ref: 15b50ff31d2952395e08dea73158d36fc305f594
       app: libreria
       env: pre
       images: ${{ needs.manual-image.outputs.image }}
       source-sha: ${{ needs.source.outputs.sha }}
       source-ref: ${{ needs.source.outputs.ref }}
     secrets:
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+      TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+      DEPLOY_TOKEN_PRE: ${{ secrets.DEPLOY_TOKEN_PRE }}
       HUB_READ_TOKEN: ${{ secrets.HUB_READ_TOKEN }}
 
   deploy-pre:
     needs: [image]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@15b50ff31d2952395e08dea73158d36fc305f594
     permissions:
       contents: read
     with:
-      hub-ref: 9f13045fcc37b938fd629c192399b5074a37f9e4
+      hub-ref: 15b50ff31d2952395e08dea73158d36fc305f594
       app: libreria
       env: pre
       images: ${{ needs.image.outputs.image }}
     secrets:
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+      TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+      DEPLOY_TOKEN_PRE: ${{ secrets.DEPLOY_TOKEN_PRE }}
       HUB_READ_TOKEN: ${{ secrets.HUB_READ_TOKEN }}
 
   # El entorno `production` exige aprobación manual (Required reviewers); el despliegue comprueba y revierte si falla.
   deploy-pro:
     needs: [image, deploy-pre]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@9f13045fcc37b938fd629c192399b5074a37f9e4
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@15b50ff31d2952395e08dea73158d36fc305f594
     permissions:
       contents: read
     with:
-      hub-ref: 9f13045fcc37b938fd629c192399b5074a37f9e4
+      hub-ref: 15b50ff31d2952395e08dea73158d36fc305f594
       app: libreria
       env: pro
       images: ${{ needs.image.outputs.image }}
     secrets:
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+      TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+      DEPLOY_TOKEN_PRO: ${{ secrets.DEPLOY_TOKEN_PRO }}
       HUB_READ_TOKEN: ${{ secrets.HUB_READ_TOKEN }}
