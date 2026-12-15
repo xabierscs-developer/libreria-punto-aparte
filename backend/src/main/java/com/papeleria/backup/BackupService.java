@@ -30,12 +30,12 @@ public class BackupService {
   private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
   private static final Pattern FILE = Pattern.compile("papeleria-(\\d{8})-(\\d{6})-\\d+\\.sql");
 
-  private final org.springframework.boot.autoconfigure.jdbc.DataSourceProperties database;
+  private final org.springframework.boot.jdbc.autoconfigure.DataSourceProperties database;
   private final SettingsService settings;
   private final AuditService audit;
   private final AtomicReference<String> lastError = new AtomicReference<>();
 
-  public BackupService(SettingsService settings, AuditService audit, org.springframework.boot.autoconfigure.jdbc.DataSourceProperties database) {
+  public BackupService(SettingsService settings, AuditService audit, org.springframework.boot.jdbc.autoconfigure.DataSourceProperties database) {
     this.database = database;
     this.settings = settings;
     this.audit = audit;
