@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends mysql-client &&
 CMD ["mvn", "-B", "test"]
 
 FROM eclipse-temurin:21-jre-noble
+RUN apt-get update && apt-get -y upgrade && rm -rf /var/lib/apt/lists/*
 RUN apt-get update && apt-get install -y --no-install-recommends mysql-client curl && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 papeleria && useradd --uid 10001 --gid 10001 --create-home papeleria \
     && mkdir /backups && chown papeleria:papeleria /backups
