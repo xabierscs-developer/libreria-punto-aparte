@@ -116,7 +116,7 @@ public class LedgerService {
         c.reversesId(), c.note(), c.source().name(), c.importJobId(), actor.login(), actor.name());
   }
 
-  public record BulkMove(UUID key, long customerId, EntryType type, long signedCents, String note) {}
+  public record BulkMove(UUID key, long customerId, EntryType type, long signedCents, String note, String createdAt) {}
 
   /**
    * Inserción masiva de movimientos (importaciones) dentro de la transacción de escritura ya abierta:
@@ -143,12 +143,12 @@ public class LedgerService {
       if (next < 0) throw BusinessException.conflict("INSUFFICIENT_BALANCE", "Saldo insuficiente");
       running.put(m.customerId(), next);
       inserts.add(new Object[] {m.customerId(), m.type().name(), m.signedCents(), next, m.key().toString(),
-          m.note(), Source.IMPORT.name(), importJobId, actor.login(), actor.name()});
+          m.note(), Source.IMPORT.name(), importJobId, actor.login(), actor.name(), m.createdAt()});
     }
     String insert = """
         INSERT INTO ledger_entry(customer_id,type,amount_cents,balance_after_cents,idempotency_key,
-                                 note,source,import_job_id,actor_login,actor_name)
-        VALUES (?,?,?,?,?,?,?,?,?,?)
+                                 note,source,import_job_id,actor_login,actor_name,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,COALESCE(?, CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z')))
         """;
     for (int i = 0; i < inserts.size(); i += 5000) {
       jdbc.batchUpdate(insert, inserts.subList(i, Math.min(i + 5000, inserts.size())));

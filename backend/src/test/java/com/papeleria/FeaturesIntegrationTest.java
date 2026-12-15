@@ -167,6 +167,23 @@ class FeaturesIntegrationTest {
   }
 
   @Test
+  void importMovementDates(@Autowired org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
+    createCustomer("MVD", "Mov Fecha");
+    String invalid = "customer_code,type,amount,date\nMVD,TOPUP,1,29/02/2023\nMVD,TOPUP,1,1/2/2024\n";
+    var bad = json(upload("MOVEMENTS", "invalid.csv", invalid.getBytes(StandardCharsets.UTF_8)));
+    assertThat(bad.get("errorRows").asInt()).isEqualTo(2);
+    assertThat(bad.at("/errors/0/errors/0/column").asText()).isEqualTo("date");
+
+    String valid = "customer_code,type,amount,fecha\nMVD,TOPUP,5,29/02/2024\nMVD,SPEND,1,01/07/2024\nMVD,TOPUP,1,\n";
+    var job = json(upload("MOVEMENTS", "dates.csv", valid.getBytes(StandardCharsets.UTF_8)));
+    String id = job.get("id").asText();
+    mvc.perform(mut(post("/api/v1/imports/" + id + "/confirm"))).andExpect(status().isOk());
+    var dates = jdbc.queryForList("SELECT created_at FROM ledger_entry WHERE import_job_id=? ORDER BY id", String.class, id);
+    assertThat(dates).hasSize(3).startsWith("2024-02-28T23:00:00.000Z", "2024-06-30T22:00:00.000Z");
+    assertThat(dates.get(2)).isNotBlank();
+  }
+
+  @Test
   void importMovementsChecksAccumulatedBalance() throws Exception {
     createCustomer("MV1", "Mov Uno");
     String bad = "row_id,customer_code,type,amount,note\nbad-1,MV1,TOPUP,5.00,x\nbad-2,MV1,SPEND,9.00,y\n";

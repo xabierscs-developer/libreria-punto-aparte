@@ -9,6 +9,7 @@ import com.papeleria.common.BusinessException;
 import com.papeleria.common.Ids;
 import com.papeleria.common.Money;
 import com.papeleria.common.Source;
+import com.papeleria.common.TimeRange;
 import com.papeleria.customer.CustomerService;
 import com.papeleria.export.CsvSink;
 import com.papeleria.ledger.EntryType;
@@ -20,6 +21,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -50,7 +55,7 @@ public class ImportService {
 
   public enum Kind {
     CUSTOMERS(List.of("code", "name", "phone", "document", "notes", "initial_balance"), Set.of("code", "name")),
-    MOVEMENTS(List.of("row_id", "customer_code", "type", "amount", "note"),
+    MOVEMENTS(List.of("row_id", "customer_code", "type", "amount", "note", "date"),
         Set.of("customer_code", "type", "amount"));
 
     final List<String> columns;
@@ -78,7 +83,7 @@ public class ImportService {
       Map.entry("notas", "notes"), Map.entry("saldo_inicial", "initial_balance"),
       Map.entry("saldo", "initial_balance"), Map.entry("codigo_cliente", "customer_code"),
       Map.entry("cliente", "customer_code"), Map.entry("tipo", "type"), Map.entry("importe", "amount"),
-      Map.entry("nota", "note"));
+      Map.entry("nota", "note"), Map.entry("fecha", "date"));
 
   static final class RowData {
     final int num;
@@ -254,6 +259,16 @@ public class ImportService {
 
   private record Cust(long id, boolean active, long balance) {}
 
+  private static final DateTimeFormatter MOVEMENT_DATE =
+      DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
+
+  private static String movementTimestamp(String date) {
+    if (date == null || date.isEmpty()) return null;
+    LocalDate day = LocalDate.parse(date, MOVEMENT_DATE);
+    if (date.length() != 10 || day.getYear() < 1) throw new DateTimeParseException("Fecha inválida", date, 0);
+    return TimeRange.format(day.atStartOfDay(TimeRange.ZONE).toInstant());
+  }
+
   private void validateMovements(List<RowData> rows) {
     Map<String, Cust> byCode = new HashMap<>();
     jdbc.query("""
@@ -284,6 +299,11 @@ public class ImportService {
         else v.put("amount_cents", String.valueOf(cents));
       } catch (IllegalArgumentException e) {
         r.err("amount", e.getMessage());
+      }
+      try {
+        movementTimestamp(v.get("date"));
+      } catch (DateTimeParseException e) {
+        r.err("date", "fecha inválida, usa dd/mm/aaaa");
       }
       String rowId = v.get("row_id");
       if (!rowId.isEmpty()) {
@@ -456,7 +476,8 @@ public class ImportService {
       Long customerId = ids.get(v.get("customer_code"));
       if (customerId == null) throw BusinessException.notFound("Cliente " + v.get("customer_code"));
       moves.add(new LedgerService.BulkMove(key, customerId, topup ? EntryType.TOPUP : EntryType.SPEND,
-          topup ? cents : -cents, v.get("note").isEmpty() ? null : v.get("note")));
+          topup ? cents : -cents, v.get("note").isEmpty() ? null : v.get("note"),
+          movementTimestamp(v.get("date"))));
     }
     ledger.applyBulkBatch(moves, jobId, actor);
   }
