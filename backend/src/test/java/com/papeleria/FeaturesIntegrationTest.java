@@ -57,7 +57,7 @@ class FeaturesIntegrationTest {
 
   }
 
-  static MockHttpServletRequestBuilder mut(MockHttpServletRequestBuilder b) {
+  static <B extends org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder<B>> B mut(B b) {
     return b.header("X-Requested-With", "papeleria-ui");
   }
 

@@ -1,2 +1,2 @@
-org.springframework.boot.env.EnvironmentPostProcessor=com.papeleria.config.SecretFilesPostProcessor
+org.springframework.boot.EnvironmentPostProcessor=com.papeleria.config.SecretFilesPostProcessor
 
