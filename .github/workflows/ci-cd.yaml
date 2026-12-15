@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   source:
-    uses: xabierscs-developer/app-hub/.github/workflows/resolve-source.yaml@e436b745815770c87ed442c62d2640747abd6118
+    uses: xabierscs-developer/app-hub/.github/workflows/resolve-source.yaml@475d9f99baaaf7af8d6890cfc2e942a85040f9e3
     with:
       source-ref: ${{ inputs.source-ref || '' }}
 
@@ -66,7 +66,7 @@ jobs:
         run: docker build -t libreria-server .
   quality:
     needs: [source]
-    uses: xabierscs-developer/app-hub/.github/workflows/quality.yaml@e436b745815770c87ed442c62d2640747abd6118
+    uses: xabierscs-developer/app-hub/.github/workflows/quality.yaml@475d9f99baaaf7af8d6890cfc2e942a85040f9e3
     permissions:
       contents: read
       security-events: write
@@ -78,7 +78,7 @@ jobs:
   image:
     needs: [test, quality]
     if: github.event_name == 'push'
-    uses: xabierscs-developer/app-hub/.github/workflows/build-image.yaml@e436b745815770c87ed442c62d2640747abd6118
+    uses: xabierscs-developer/app-hub/.github/workflows/build-image.yaml@475d9f99baaaf7af8d6890cfc2e942a85040f9e3
     permissions:
       contents: read
       packages: write
@@ -90,7 +90,7 @@ jobs:
   manual-image:
     needs: [source, test, quality]
     if: github.event_name == 'workflow_dispatch'
-    uses: xabierscs-developer/app-hub/.github/workflows/build-pre-image.yaml@e436b745815770c87ed442c62d2640747abd6118
+    uses: xabierscs-developer/app-hub/.github/workflows/build-pre-image.yaml@475d9f99baaaf7af8d6890cfc2e942a85040f9e3
     permissions:
       contents: read
       packages: write
@@ -103,7 +103,7 @@ jobs:
   manual-pre:
     needs: [source, manual-image]
     if: github.event_name == 'workflow_dispatch'
-    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@e436b745815770c87ed442c62d2640747abd6118
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@475d9f99baaaf7af8d6890cfc2e942a85040f9e3
     with:
       app: libreria
       env: pre
@@ -116,7 +116,7 @@ jobs:
   deploy-pre:
     needs: [image]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@e436b745815770c87ed442c62d2640747abd6118
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@475d9f99baaaf7af8d6890cfc2e942a85040f9e3
     permissions:
       contents: read
     with:
@@ -130,7 +130,7 @@ jobs:
   deploy-pro:
     needs: [image, deploy-pre]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@e436b745815770c87ed442c62d2640747abd6118
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@475d9f99baaaf7af8d6890cfc2e942a85040f9e3
     permissions:
       contents: read
     with:
