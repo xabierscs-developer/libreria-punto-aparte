@@ -1,5 +1,8 @@
 package com.papeleria.export;
 
+import com.papeleria.contract.api.ExportsApi;
+import org.springframework.http.ResponseEntity;
+
 import com.papeleria.audit.AuditQueries;
 import com.papeleria.common.BusinessException;
 import com.papeleria.common.Money;
@@ -16,23 +19,20 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1")
-public class ExportController {
+public class ExportController implements ExportsApi {
   public static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   public static final String CSV = "text/csv; charset=UTF-8";
 
+  private final jakarta.servlet.http.HttpServletResponse res;
   private final JdbcTemplate read;
   private final AuditQueries auditQueries;
   private final AuditService audit;
 
-  public ExportController(@Qualifier("readJdbc") JdbcTemplate read, AuditQueries auditQueries, AuditService audit) {
+  public ExportController(@Qualifier("readJdbc") JdbcTemplate read, AuditQueries auditQueries, AuditService audit, HttpServletResponse res) {
+    this.res = res;
     this.read = read;
     this.auditQueries = auditQueries;
     this.audit = audit;
@@ -56,18 +56,18 @@ public class ExportController {
     return ext;
   }
 
-  @GetMapping("/exports/{file}")
-  public void export(@PathVariable String file,
-                     @RequestParam(required = false) Long customerId,
-                     @RequestParam(required = false) String from,
-                     @RequestParam(required = false) String to,
-                     @RequestParam(required = false) EntryType type,
-                     @RequestParam(required = false) Long min,
-                     @RequestParam(required = false) Long max,
-                     @RequestParam(required = false) String actor,
-                     @RequestParam(required = false) String entity,
-                     @RequestParam(required = false) String id,
-                     HttpServletResponse res) throws IOException {
+  @Override
+  public ResponseEntity<org.springframework.core.io.Resource> exportData(String file,
+                     Long customerId,
+                     String from,
+                     String to,
+                     EntryType type,
+                     Long min,
+                     Long max,
+                     String actor,
+                     String entity,
+                     String id
+                     ) throws IOException {
     int dot = file.lastIndexOf('.');
     String name = dot < 0 ? file : file.substring(0, dot);
     String fmt = format(file, name, java.util.Set.of("csv", "xlsx"));
@@ -81,6 +81,8 @@ public class ExportController {
       default -> throw BusinessException.notFound("Exportación");
     }
     audit.record("EXPORT", "export", name, null, Map.of("format", fmt), RequestContext.actor());
+    // El cuerpo ya se ha escrito en la respuesta servlet.
+    return null;
   }
 
   private void writeCustomers(String fmt, String base, HttpServletResponse res) throws IOException {

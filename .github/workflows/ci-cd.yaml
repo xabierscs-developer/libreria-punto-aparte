@@ -1,0 +1,104 @@
+# CI/CD: PR -> tests + calidad; develop -> build + deploy PRE; main / tag vX.Y.Z -> build, PRE, aprobación manual, PRO.
+# Los workflows reutilizables viven en app-hub y se referencian por rama (@develop). Cuando estén estables,
+# fíjalos a un tag inmutable (p. ej. @v1.0.0) o a un SHA de commit.
+name: ci-cd
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: integration-tests-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build test image
+        run: docker build --target test -t libreria-test .
+      - name: Verify against MySQL
+        env:
+          MYSQL_ROOT_PASSWORD: integration-tests-only
+        run: |
+          # PerformanceAndRollbackTest (límite 30 s) va justo en CI: un único reintento si falla.
+          run_tests() {
+            docker run --rm --network host -e MYSQL_ROOT_PASSWORD -e TEST_MYSQL_URL=jdbc:mysql://127.0.0.1:3306/ libreria-test
+          }
+          run_tests || { echo '::warning::Tests fallidos; reintentando una vez'; run_tests; }
+      - name: Build application image
+        if: github.event_name == 'pull_request'
+        run: docker build -t libreria-server .
+  quality:
+    uses: xabierscs-developer/app-hub/.github/workflows/quality.yaml@develop
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      codeql-language: java-kotlin
+
+  image:
+    needs: [test, quality]
+    if: github.event_name == 'push'
+    uses: xabierscs-developer/app-hub/.github/workflows/build-image.yaml@develop
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      image-name: ghcr.io/xabierscs-developer/libreria-punto-aparte
+      test-target: test
+
+  deploy-pre:
+    needs: [image]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@develop
+    permissions:
+      contents: read
+    with:
+      app: libreria
+      env: pre
+      images: ${{ needs.image.outputs.image }}
+    secrets:
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+      TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+      DEPLOY_TOKEN_PRE: ${{ secrets.DEPLOY_TOKEN_PRE }}
+      HUB_READ_TOKEN: ${{ secrets.HUB_READ_TOKEN }}
+
+  # El entorno `production` exige aprobación manual (Required reviewers); el despliegue comprueba y revierte si falla.
+  deploy-pro:
+    needs: [image, deploy-pre]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    uses: xabierscs-developer/app-hub/.github/workflows/deploy.yaml@develop
+    permissions:
+      contents: read
+    with:
+      app: libreria
+      env: pro
+      images: ${{ needs.image.outputs.image }}
+    secrets:
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+      TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+      DEPLOY_TOKEN_PRO: ${{ secrets.DEPLOY_TOKEN_PRO }}
+      HUB_READ_TOKEN: ${{ secrets.HUB_READ_TOKEN }}

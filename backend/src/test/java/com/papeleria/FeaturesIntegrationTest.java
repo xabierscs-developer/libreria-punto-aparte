@@ -34,22 +34,12 @@ import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest
 class FeaturesIntegrationTest {
-  static final Path DB;
-  static {
-    try {
-      DB = Files.createTempDirectory("papeleria-feat").resolve("feat.db");
-    } catch (Exception e) {
-      throw new RuntimeException(e);
-    }
-  }
-
   @DynamicPropertySource
   static void props(DynamicPropertyRegistry r) {
-    r.add("app.db-path", () -> DB.toString());
+    MySqlTestDatabase.configure(r);
     r.add("app.allowed-hosts", () -> "localhost");
   }
 
-  static final String PIN = "4321";
   static final ObjectMapper OM = new ObjectMapper();
   static final Charset WIN = Charset.forName("windows-1252");
 
@@ -59,18 +49,15 @@ class FeaturesIntegrationTest {
   @BeforeEach
   void setUp() throws Exception {
     mvc = MockMvcBuilders.webAppContextSetup(ctx)
-        .defaultRequest(get("/").header("Host", "localhost"))
+        .defaultRequest(get("/").header("Host", "localhost").cookie(new jakarta.servlet.http.Cookie(
+            com.papeleria.operator.OperatorService.COOKIE, ctx.getBean(com.papeleria.operator.OperatorService.class).identify("Operario pruebas").id())))
         .addFilters(ctx.getBean(com.papeleria.common.LocalOnlyFilter.class),
             ctx.getBean(com.papeleria.common.ActorFilter.class))
         .build();
-    var me = OM.readTree(mvc.perform(get("/api/v1/me")).andReturn().getResponse().getContentAsString());
-    if (!me.get("pinSet").asBoolean()) {
-      mvc.perform(mut(post("/api/v1/security/pin")).contentType(MediaType.APPLICATION_JSON)
-          .content("{\"pin\":\"" + PIN + "\"}")).andExpect(status().isOk());
-    }
+
   }
 
-  static MockHttpServletRequestBuilder mut(MockHttpServletRequestBuilder b) {
+  static <B extends org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder<B>> B mut(B b) {
     return b.header("X-Requested-With", "papeleria-ui");
   }
 
@@ -180,7 +167,24 @@ class FeaturesIntegrationTest {
   }
 
   @Test
-  void importMovementsNeedsPinAndChecksAccumulatedBalance() throws Exception {
+  void importMovementDates(@Autowired org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
+    createCustomer("MVD", "Mov Fecha");
+    String invalid = "customer_code,type,amount,date\nMVD,TOPUP,1,29/02/2023\nMVD,TOPUP,1,1/2/2024\n";
+    var bad = json(upload("MOVEMENTS", "invalid.csv", invalid.getBytes(StandardCharsets.UTF_8)));
+    assertThat(bad.get("errorRows").asInt()).isEqualTo(2);
+    assertThat(bad.at("/errors/0/errors/0/column").asText()).isEqualTo("date");
+
+    String valid = "customer_code,type,amount,fecha\nMVD,TOPUP,5,29/02/2024\nMVD,SPEND,1,01/07/2024\nMVD,TOPUP,1,\n";
+    var job = json(upload("MOVEMENTS", "dates.csv", valid.getBytes(StandardCharsets.UTF_8)));
+    String id = job.get("id").asText();
+    mvc.perform(mut(post("/api/v1/imports/" + id + "/confirm"))).andExpect(status().isOk());
+    var dates = jdbc.queryForList("SELECT created_at FROM ledger_entry WHERE import_job_id=? ORDER BY id", String.class, id);
+    assertThat(dates).hasSize(3).startsWith("2024-02-28T23:00:00.000Z", "2024-06-30T22:00:00.000Z");
+    assertThat(dates.get(2)).isNotBlank();
+  }
+
+  @Test
+  void importMovementsChecksAccumulatedBalance() throws Exception {
     createCustomer("MV1", "Mov Uno");
     String bad = "row_id,customer_code,type,amount,note\nbad-1,MV1,TOPUP,5.00,x\nbad-2,MV1,SPEND,9.00,y\n";
     var badJob = json(upload("MOVEMENTS", "mov-bad.csv", bad.getBytes(StandardCharsets.UTF_8)));
@@ -190,9 +194,7 @@ class FeaturesIntegrationTest {
     String ok = "row_id,customer_code,type,amount,note\nok-1,MV1,TOPUP,10.00,recarga\nok-2,MV1,SPEND,2.50,compra\n";
     var job = json(upload("MOVEMENTS", "mov-ok.csv", ok.getBytes(StandardCharsets.UTF_8)));
     String id = job.get("id").asText();
-    mvc.perform(mut(post("/api/v1/imports/" + id + "/confirm")))
-        .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("PIN_REQUIRED"));
-    mvc.perform(mut(post("/api/v1/imports/" + id + "/confirm")).header("X-Pin", PIN)).andExpect(status().isOk());
+    mvc.perform(mut(post("/api/v1/imports/" + id + "/confirm"))).andExpect(status().isOk());
     assertThat(customerByCode("MV1").get("balanceCents").asLong()).isEqualTo(750);
 
     // misma row_id en otro fichero distinto: se detecta como ya importada
@@ -283,36 +285,33 @@ class FeaturesIntegrationTest {
   }
 
   @Test
-  void settingsRequirePinAndValidate() throws Exception {
-    mvc.perform(mut(put("/api/v1/settings")).contentType(MediaType.APPLICATION_JSON).content("{\"low_balance_cents\":\"900\"}"))
-        .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("PIN_REQUIRED"));
-    mvc.perform(mut(put("/api/v1/settings")).header("X-Pin", PIN).contentType(MediaType.APPLICATION_JSON)
+  void settingsValidate() throws Exception {
+    mvc.perform(mut(put("/api/v1/settings")).contentType(MediaType.APPLICATION_JSON)
         .content("{\"low_balance_cents\":\"abc\"}")).andExpect(status().isBadRequest());
-    mvc.perform(mut(put("/api/v1/settings")).header("X-Pin", PIN).contentType(MediaType.APPLICATION_JSON)
-        .content("{\"pin_hash\":\"x\"}")).andExpect(status().isBadRequest());
-    mvc.perform(mut(put("/api/v1/settings")).header("X-Pin", PIN).contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(mut(put("/api/v1/settings")).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"unknown_setting\":\"x\"}")).andExpect(status().isBadRequest());
+    mvc.perform(mut(put("/api/v1/settings")).contentType(MediaType.APPLICATION_JSON)
         .content("{\"backup_enabled\":\"true\",\"backup_dir\":\"\"}")).andExpect(status().isBadRequest());
-    mvc.perform(mut(put("/api/v1/settings")).header("X-Pin", PIN).contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(mut(put("/api/v1/settings")).contentType(MediaType.APPLICATION_JSON)
         .content("{\"low_balance_cents\":\"900\",\"business_name\":\"Mi Papelería\"}"))
         .andExpect(status().isOk()).andExpect(jsonPath("$.low_balance_cents").value("900"));
     var s = json(mvc.perform(get("/api/v1/settings")).andReturn());
-    assertThat(s.has("pin_hash")).isFalse();
+    assertThat(s.has("unknown_setting")).isFalse();
   }
 
   @Test
   void backupDownloadAndConfiguredBackupWithRotation() throws Exception {
-    mvc.perform(mut(post("/api/v1/backup/download"))).andExpect(status().isForbidden());
-    var bytes = mvc.perform(mut(post("/api/v1/backup/download")).header("X-Pin", PIN)).andExpect(status().isOk())
+    var bytes = mvc.perform(mut(post("/api/v1/backup/download"))).andExpect(status().isOk())
         .andReturn().getResponse().getContentAsByteArray();
-    assertThat(new String(bytes, 0, 15, StandardCharsets.US_ASCII)).isEqualTo("SQLite format 3");
+    assertThat(new String(bytes, StandardCharsets.UTF_8)).contains("CREATE TABLE", "customer", "ledger_entry");
 
     Path dir = Files.createTempDirectory("papeleria-bk");
-    mvc.perform(mut(put("/api/v1/settings")).header("X-Pin", PIN).contentType(MediaType.APPLICATION_JSON)
+    mvc.perform(mut(put("/api/v1/settings")).contentType(MediaType.APPLICATION_JSON)
         .content("{\"backup_enabled\":\"true\",\"backup_dir\":\"" + dir.toString().replace("\\", "\\\\") + "\"}"))
         .andExpect(status().isOk());
-    mvc.perform(mut(post("/api/v1/backup/run")).header("X-Pin", PIN)).andExpect(status().isOk());
+    mvc.perform(mut(post("/api/v1/backup/run"))).andExpect(status().isOk());
     try (var files = Files.list(dir)) {
-      assertThat(files.filter(p -> p.toString().endsWith(".db")).count()).isEqualTo(1);
+      assertThat(files.filter(p -> p.toString().endsWith(".sql")).count()).isEqualTo(1);
     }
     mvc.perform(get("/api/v1/health")).andExpect(jsonPath("$.backup.configured").value(true));
   }

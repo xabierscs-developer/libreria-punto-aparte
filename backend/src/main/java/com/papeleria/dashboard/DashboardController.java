@@ -1,21 +1,23 @@
 package com.papeleria.dashboard;
 
+import com.papeleria.contract.api.DashboardApi;
+import org.springframework.http.ResponseEntity;
+
 import java.util.Map;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/dashboard")
-public class DashboardController {
+public class DashboardController implements DashboardApi {
+  public static final class DashboardResponse extends java.util.LinkedHashMap<String, Object> {
+    public DashboardResponse(Map<String, Object> values) { super(values); }
+  }
   private final DashboardQueries queries;
 
   public DashboardController(DashboardQueries queries) { this.queries = queries; }
 
-  @GetMapping("/summary")
-  public Map<String, Object> summary(@RequestParam(required = false) String from,
-                                     @RequestParam(required = false) String to) {
-    return queries.summary(from, to);
+  @Override
+  public ResponseEntity<DashboardResponse> getDashboardSummary(String from,
+                                     String to) {
+    return ResponseEntity.ok(new DashboardResponse(queries.summary(from, to)));
   }
 }

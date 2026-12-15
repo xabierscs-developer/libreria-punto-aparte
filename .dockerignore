@@ -1,0 +1,12 @@
+frontend
+backend/target
+backend/src/main/resources/static
+**/.env
+**/*.db
+**/*.db-wal
+**/*.db-shm
+.git
+.github
+.idea
+ops
+datos-ficticios

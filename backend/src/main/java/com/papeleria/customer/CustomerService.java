@@ -62,8 +62,8 @@ public class CustomerService {
    */
   String nextCode() {
     Long max = jdbc.queryForObject("""
-        SELECT MAX(CAST(SUBSTR(code, 2) AS INTEGER)) FROM customer
-         WHERE code GLOB 'C[0-9]*' AND code NOT GLOB 'C*[^0-9]*' AND LENGTH(code) <= 10
+        SELECT MAX(CAST(SUBSTR(code, 2) AS SIGNED)) FROM customer
+         WHERE code REGEXP '^C[0-9]+$' AND LENGTH(code) <= 10
         """, Long.class);
     return String.format("C%03d", (max == null ? 0 : max) + 1);
   }
@@ -73,9 +73,9 @@ public class CustomerService {
     boolean auto = requested.code() == null || requested.code().isBlank();
     var in = auto ? new Input(nextCode(), requested.name(), requested.phone(), requested.document(),
         requested.notes()) : requested;
-    Long id = jdbc.queryForObject("""
-        INSERT INTO customer(code,name,phone,document,notes,search_text) VALUES (?,?,?,?,?,?) RETURNING id
-        """, Long.class, in.code().strip(), in.name().strip(), blankToNull(in.phone()),
+    Long id = com.papeleria.common.SqlInsert.id(jdbc, """
+        INSERT INTO customer(code,name,phone,document,notes,search_text) VALUES (?,?,?,?,?,?)
+        """, in.code().strip(), in.name().strip(), blankToNull(in.phone()),
         blankToNull(in.document()), blankToNull(in.notes()), searchText(in));
     var c = getForWrite(id);
     audit.record("CUSTOMER_CREATED", "customer", id, null, c, actor);
@@ -85,9 +85,9 @@ public class CustomerService {
   /** Alta ligera para importaciones: sin auditoría por fila ni relectura. Devuelve el id. */
   @Transactional
   public long createBulk(Input in) {
-    Long id = jdbc.queryForObject("""
-        INSERT INTO customer(code,name,phone,document,notes,search_text) VALUES (?,?,?,?,?,?) RETURNING id
-        """, Long.class, in.code().strip(), in.name().strip(), blankToNull(in.phone()),
+    Long id = com.papeleria.common.SqlInsert.id(jdbc, """
+        INSERT INTO customer(code,name,phone,document,notes,search_text) VALUES (?,?,?,?,?,?)
+        """, in.code().strip(), in.name().strip(), blankToNull(in.phone()),
         blankToNull(in.document()), blankToNull(in.notes()), searchText(in));
     return id;
   }
@@ -103,7 +103,7 @@ public class CustomerService {
     in = new Input(old.code(), in.name(), in.phone(), in.document(), in.notes());
     int n = jdbc.update("""
         UPDATE customer SET code=?, name=?, phone=?, document=?, notes=?, search_text=?,
-               version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               version = version + 1, updated_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z')
          WHERE id = ? AND version = ?
         """, in.code().strip(), in.name().strip(), blankToNull(in.phone()), blankToNull(in.document()),
         blankToNull(in.notes()), searchText(in), id, expectedVersion);
@@ -121,7 +121,7 @@ public class CustomerService {
     }
     jdbc.update("""
         UPDATE customer SET active=?, version = version + 1,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?
+               updated_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z') WHERE id=?
         """, active ? 1 : 0, id);
     var updated = getForWrite(id);
     audit.record(active ? "CUSTOMER_REACTIVATED" : "CUSTOMER_DEACTIVATED", "customer", id, old, updated, actor);
@@ -148,19 +148,20 @@ public class CustomerService {
     if (q != null && !q.isBlank()) appendSearch(where, args, q);
     if (lowBalance) {
       where.append(" AND b.balance_cents > 0 AND b.balance_cents <= "
-          + "(SELECT CAST(value AS INTEGER) FROM app_setting WHERE key='low_balance_cents')");
+          + "(SELECT CAST(value AS SIGNED) FROM app_setting WHERE `key`='low_balance_cents')");
     }
     if (inactiveDays != null) {
       where.append(" AND b.balance_cents > 0 AND (b.last_entry_at IS NULL OR b.last_entry_at < "
-          + "strftime('%Y-%m-%dT%H:%M:%fZ','now', ?))");
-      args.add("-" + inactiveDays + " days");
+          + "?)");
+      args.add(com.papeleria.common.TimeRange.format(java.time.Instant.now()
+          .minus(inactiveDays, java.time.temporal.ChronoUnit.DAYS)));
     }
     String order = switch (sort == null ? "" : sort) {
       case "balance" -> "b.balance_cents DESC";
       case "balanceAsc" -> "b.balance_cents ASC";
       case "recent" -> "b.last_entry_at DESC";
       case "code" -> "c.code ASC";
-      default -> "c.name COLLATE NOCASE ASC";
+      default -> "c.name ASC";
     };
     Long total = read.queryForObject(
         "SELECT COUNT(*) FROM customer c JOIN customer_balance b ON b.customer_id = c.id" + where,
@@ -177,12 +178,12 @@ public class CustomerService {
   private static void appendSearch(StringBuilder where, List<Object> args, String q) {
     String n = normalize(q.strip());
     if (n.isEmpty()) return;
+    String esc = n.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     if (n.codePointCount(0, n.length()) >= 3) {
-      where.append(" AND c.id IN (SELECT rowid FROM customer_fts WHERE customer_fts MATCH ?)");
-      args.add("\"" + n.replace("\"", "\"\"") + "\"");
+      where.append(" AND c.search_text LIKE ? ESCAPE '!'");
+      args.add("%" + esc + "%");
     } else {
-      String esc = n.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-      where.append(" AND (c.search_text LIKE ? ESCAPE '\\' OR c.search_text LIKE ? ESCAPE '\\')");
+      where.append(" AND (c.search_text LIKE ? ESCAPE '!' OR c.search_text LIKE ? ESCAPE '!')");
       args.add(esc + "%");
       args.add("% " + esc + "%");
     }
@@ -199,7 +200,7 @@ public class CustomerService {
         SELECT c.id, c.code, c.name, c.phone, b.balance_cents AS balanceCents
           FROM customer c JOIN customer_balance b ON b.customer_id = c.id
         """ + where + """
-         ORDER BY (lower(c.code) = ? OR c.phone = ?) DESC, c.name COLLATE NOCASE
+         ORDER BY (lower(c.code) = ? OR c.phone = ?) DESC, c.name
          LIMIT 8
         """, args.toArray());
   }

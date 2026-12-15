@@ -1,18 +1,17 @@
 package com.papeleria.export;
 
+import com.papeleria.contract.api.ReceiptsApi;
+import org.springframework.http.ResponseEntity;
+
 import com.papeleria.customer.CustomerService;
 import com.papeleria.ledger.LedgerService;
 import com.papeleria.settings.SettingsService;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/ledger")
-public class ReceiptController {
+public class ReceiptController implements ReceiptsApi {
   private final LedgerService ledger;
   private final CustomerService customers;
   private final SettingsService settings;
@@ -23,16 +22,14 @@ public class ReceiptController {
     this.settings = settings;
   }
 
-  @GetMapping("/{id}/receipt")
-  public Map<String, Object> receipt(@PathVariable long id) {
+  public record Receipt(String businessName, String footer, com.papeleria.ledger.LedgerEntry entry, Map<String, Object> customer) {}
+
+  @Override
+  public ResponseEntity<Receipt> getReceipt(Long id) {
     var e = ledger.findById(id);
     var c = customers.get(e.customerId());
     var s = settings.all();
-    var out = new LinkedHashMap<String, Object>();
-    out.put("businessName", s.get("business_name"));
-    out.put("footer", s.get("ticket_footer"));
-    out.put("entry", e);
-    out.put("customer", Map.of("id", c.id(), "code", c.code(), "name", c.name()));
-    return out;
+    return ResponseEntity.ok(new Receipt(s.get("business_name"), s.get("ticket_footer"), e,
+        Map.of("id", c.id(), "code", c.code(), "name", c.name())));
   }
 }

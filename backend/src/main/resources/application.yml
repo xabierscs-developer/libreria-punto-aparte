@@ -1,16 +1,27 @@
 server:
-  # Tailscale Serve publica HTTPS y conecta al backend por loopback.
-  address: 127.0.0.1
+  # Tailscale Serve/nginx publican HTTPS y conectan al backend por loopback o red interna.
+  address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8080
-  # ActorFilter debe ver la IP del proxy local, no una cabecera del cliente.
-  forward-headers-strategy: none
+  shutdown: graceful
+  # Detras de nginx/Tailscale Serve/Caddy: Tomcat (RemoteIpValve) acepta X-Forwarded-Proto/For solo de
+  # proxies internos (loopback y redes privadas), asi request.isSecure() y la cookie Secure funcionan.
+  # Las cabeceras reenviadas no determinan la identidad del operario.
+  forward-headers-strategy: native
 spring:
+  config:
+    import: optional:configtree:${SECRETS_DIR:/run/secrets/}
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   application:
     name: papeleria
   datasource:
-    # Los DataSource los define DataSourceConfig
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/papeleria?connectionTimeZone=UTC}
+    username: ${DB_USER:papeleria}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
   flyway:
     enabled: true
+    locations: classpath:db/mysql
   jackson:
     default-property-inclusion: non_null
   servlet:
@@ -18,12 +29,19 @@ spring:
       max-file-size: 50MB
       max-request-size: 50MB
 app:
-  db-path: ${PROGRAMDATA:./data}/Papeleria/data/papeleria.db
-  # Lista separada por comas; el lanzador carga la variable desde .env.
+  # Lista de hosts permitidos separada por comas.
   allowed-hosts: ${PAPELERIA_ALLOWED_HOSTS:localhost:8080,127.0.0.1:8080}
-  local-actor-name: ${COMPUTERNAME:servidor}
 management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      show-components: never
+      group:
+        readiness:
+          include: readinessState,db
