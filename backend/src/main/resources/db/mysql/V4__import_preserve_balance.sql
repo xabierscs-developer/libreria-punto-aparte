@@ -1,0 +1,1 @@
+ALTER TABLE import_job ADD COLUMN preserve_balance BOOLEAN NOT NULL DEFAULT FALSE;

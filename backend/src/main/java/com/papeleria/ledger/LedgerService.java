@@ -62,11 +62,11 @@ public class LedgerService {
            SET balance_cents = balance_cents + ?, version = version + 1,
                last_entry_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z'),
                updated_at    = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z')
-         WHERE customer_id = ? AND balance_cents + ? >= 0
+         WHERE customer_id = ?
         """,
-        c.signedCents(), c.customerId(), c.signedCents());
+        c.signedCents(), c.customerId());
     if (updated == 0) {
-      throw BusinessException.conflict("INSUFFICIENT_BALANCE", "Saldo insuficiente");
+      throw BusinessException.notFound("Cliente");
     }
 
     Long newBalance = jdbc.queryForObject("SELECT balance_cents FROM customer_balance WHERE customer_id=?", Long.class, c.customerId());
@@ -85,7 +85,7 @@ public class LedgerService {
   }
 
   /**
-   * Ruta ligera para importaciones: mismas reglas (cliente activo, saldo >= 0, ledger append-only) pero sin
+   * Ruta ligera para importaciones: mismas reglas (cliente activo, ledger append-only) pero sin
    * lectura previa ni auditoría por fila (el job deja un único IMPORT_EXECUTED). La unicidad de la clave
    * de idempotencia la garantiza la BD.
    */
@@ -95,17 +95,14 @@ public class LedgerService {
            SET balance_cents = balance_cents + ?, version = version + 1,
                last_entry_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z'),
                updated_at    = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z')
-         WHERE customer_id = ? AND balance_cents + ? >= 0
+         WHERE customer_id = ?
            AND EXISTS (SELECT 1 FROM customer WHERE id = ? AND active = 1)
         """,
-        c.signedCents(), c.customerId(), c.signedCents(), c.customerId());
+        c.signedCents(), c.customerId(), c.customerId());
     if (updated == 0) {
       var active = jdbc.query("SELECT active FROM customer WHERE id = ?", (rs, i) -> rs.getInt(1), c.customerId());
       if (active.isEmpty()) throw BusinessException.notFound("Cliente");
-      if (active.get(0) == 0) {
-        throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "CUSTOMER_INACTIVE", "El cliente está de baja");
-      }
-      throw BusinessException.conflict("INSUFFICIENT_BALANCE", "Saldo insuficiente");
+      throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "CUSTOMER_INACTIVE", "El cliente está de baja");
     }
     Long newBalance = jdbc.queryForObject("SELECT balance_cents FROM customer_balance WHERE customer_id=?", Long.class, c.customerId());
     jdbc.update("""
@@ -121,7 +118,7 @@ public class LedgerService {
   /**
    * Inserción masiva de movimientos (importaciones) dentro de la transacción de escritura ya abierta:
    * saldos calculados en memoria bajo el bloqueo de escritura, INSERT en lote y un UPDATE por cliente.
-   * Mismas reglas que apply(): cliente activo y saldo nunca negativo.
+   * Mismas reglas que apply(): cliente activo, saldo puede quedar negativo.
    */
   public void applyBulkBatch(List<BulkMove> moves, String importJobId, Actor actor) {
     record State(boolean active, long balance) {}
@@ -139,8 +136,14 @@ public class LedgerService {
       if (!st.active()) {
         throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "CUSTOMER_INACTIVE", "El cliente está de baja");
       }
-      long next = running.getOrDefault(m.customerId(), st.balance()) + m.signedCents();
-      if (next < 0) throw BusinessException.conflict("INSUFFICIENT_BALANCE", "Saldo insuficiente");
+      long balance = running.getOrDefault(m.customerId(), st.balance());
+      long next;
+      try {
+        next = Math.addExact(balance, m.signedCents());
+      } catch (ArithmeticException e) {
+        throw BusinessException.conflict("BALANCE_OUT_OF_RANGE",
+            "El saldo acumulado queda fuera del rango permitido. Revisa los importes y vuelve a subir el fichero");
+      }
       running.put(m.customerId(), next);
       inserts.add(new Object[] {m.customerId(), m.type().name(), m.signedCents(), next, m.key().toString(),
           m.note(), Source.IMPORT.name(), importJobId, actor.login(), actor.name(), m.createdAt()});
