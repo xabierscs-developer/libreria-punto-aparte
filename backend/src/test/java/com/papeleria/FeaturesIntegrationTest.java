@@ -217,6 +217,60 @@ class FeaturesIntegrationTest {
   }
 
   @Test
+  void importHistoricalMovementsPreservesTheCurrentBalance(
+      @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
+    String customers = "code,name,initial_balance\nHIST1,Cliente con saldo,0.54\n";
+    var customerJob = json(upload("CUSTOMERS", "saldo-actual.csv", customers.getBytes(StandardCharsets.UTF_8)));
+    mvc.perform(mut(post("/api/v1/imports/" + customerJob.get("id").asText() + "/confirm")))
+        .andExpect(status().isOk());
+    long customerId = customerByCode("HIST1").get("id").asLong();
+
+    var out = new ByteArrayOutputStream();
+    try (var wb = new XSSFWorkbook()) {
+      var sheet = wb.createSheet();
+      String[][] cells = {
+          {"row_id", "customer_code", "type", "amount", "date"},
+          {"hist-1", "HIST1", "SPEND", "7.00", "01/06/2024"},
+          {"hist-2", "HIST1", "TOPUP", "2.00", "02/06/2024"}
+      };
+      for (int i = 0; i < cells.length; i++) {
+        var row = sheet.createRow(i);
+        for (int j = 0; j < cells[i].length; j++) row.createCell(j).setCellValue(cells[i][j]);
+      }
+      wb.write(out);
+    }
+
+    byte[] excel = out.toByteArray();
+    var job = json(mvc.perform(mut(multipart("/api/v1/imports")
+        .file(new MockMultipartFile("file", "historial.xlsx", "application/octet-stream", excel))
+        .param("kind", "MOVEMENT_HISTORY")))
+        .andExpect(status().isCreated()).andReturn());
+    assertThat(job.get("errorRows").asInt()).isZero();
+    assertThat(job.get("preserveBalance").asBoolean()).isTrue();
+    assertThat(customerByCode("HIST1").get("balanceCents").asLong()).isEqualTo(54);
+
+    mvc.perform(mut(post("/api/v1/customers/" + customerId + "/topups"))
+        .header("Idempotency-Key", UUID.randomUUID().toString())
+        .contentType(MediaType.APPLICATION_JSON).content("{\"amountCents\":100}"))
+        .andExpect(status().isCreated());
+
+    String jobId = job.get("id").asText();
+    mvc.perform(mut(post("/api/v1/imports/" + jobId + "/confirm")))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.preserveBalance").value(true));
+    assertThat(customerByCode("HIST1").get("balanceCents").asLong()).isEqualTo(154);
+    assertThat(jdbc.queryForList("SELECT type FROM ledger_entry WHERE import_job_id=? ORDER BY id", String.class, jobId))
+        .containsExactly("ADJUST", "SPEND", "TOPUP");
+    assertThat(jdbc.queryForList("SELECT amount_cents FROM ledger_entry WHERE import_job_id=? ORDER BY id", Long.class, jobId))
+        .containsExactly(500L, -700L, 200L);
+    assertThat(jdbc.queryForList("SELECT balance_after_cents FROM ledger_entry WHERE import_job_id=? ORDER BY id", Long.class, jobId))
+        .containsExactly(654L, -46L, 154L);
+
+    var repeat = upload("MOVEMENTS", "mismo-historial.xlsx", excel);
+    assertThat(repeat.getResponse().getStatus()).isEqualTo(409);
+    assertThat(json(repeat).get("code").asText()).isEqualTo("FILE_ALREADY_IMPORTED");
+  }
+
+  @Test
   void importMovementsFlagsBalanceOutsideRangeInPreview() throws Exception {
     createCustomer("MVR1", "Mov Fuera de rango");
     String csv = """
