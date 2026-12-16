@@ -204,9 +204,16 @@ class FeaturesIntegrationTest {
     assertThat(customerByCode("MV1").get("balanceCents").asLong()).isEqualTo(-400);
 
     // misma row_id en otro fichero distinto: se detecta como ya importada
-    String dup = "row_id,customer_code,type,amount,note\nneg-1,MV1,TOPUP,10.00,otra vez\n";
+    String dup = """
+        row_id,customer_code,type,amount,note
+        neg-1,MV1,TOPUP,10.00,otra vez
+        neg-1,MV1,TOPUP,10.00,repetida
+        neg-3,MV1,TOPUP,10.00,nueva
+        """;
     var dupJob = json(upload("MOVEMENTS", "mov-dup.csv", dup.getBytes(StandardCharsets.UTF_8)));
-    assertThat(dupJob.get("errorRows").asInt()).isEqualTo(1);
+    assertThat(dupJob.get("errorRows").asInt()).isEqualTo(2);
+    assertThat(dupJob.at("/errors/0/errors/0/message").asText()).isEqualTo("ya fue importado anteriormente");
+    assertThat(dupJob.at("/errors/1/errors/0/message").asText()).isEqualTo("row_id repetido en el fichero");
   }
 
   @Test

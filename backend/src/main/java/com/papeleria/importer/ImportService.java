@@ -39,6 +39,7 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -277,6 +278,7 @@ public class ImportService {
       byCode.put(rs.getString(1), new Cust(rs.getInt(2) == 1, rs.getLong(3)));
     });
     Map<String, Long> running = new HashMap<>();
+    Set<String> importedKeys = importedMovementKeys(rows);
     Set<String> rowIds = new HashSet<>();
     for (RowData r : rows) {
       var v = r.values;
@@ -308,10 +310,8 @@ public class ImportService {
       if (!rowId.isEmpty()) {
         if (rowId.length() > 100) r.err("row_id", "máximo 100 caracteres");
         else if (!rowIds.add(rowId)) r.err("row_id", "row_id repetido en el fichero");
-        else {
-          Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entry WHERE idempotency_key = ?",
-              Integer.class, Ids.v5("movement-row:" + rowId).toString());
-          if (n != null && n > 0) r.err("row_id", "ya fue importado anteriormente");
+        else if (importedKeys.contains(movementKey(rowId).toString())) {
+          r.err("row_id", "ya fue importado anteriormente");
         }
       }
       if (v.get("note").length() > 500) r.err("note", "máximo 500 caracteres");
@@ -325,6 +325,26 @@ public class ImportService {
         }
       }
     }
+  }
+
+  private Set<String> importedMovementKeys(List<RowData> rows) {
+    var keys = rows.stream().map(r -> r.values.get("row_id"))
+        .filter(rowId -> !rowId.isEmpty() && rowId.length() <= 100)
+        .distinct().map(rowId -> movementKey(rowId).toString()).toList();
+    var importedKeys = new HashSet<String>();
+    var namedJdbc = new NamedParameterJdbcTemplate(jdbc);
+    int batchSize = 1_000;
+    for (int start = 0; start < keys.size(); start += batchSize) {
+      var batch = keys.subList(start, Math.min(start + batchSize, keys.size()));
+      importedKeys.addAll(namedJdbc.queryForList(
+          "SELECT idempotency_key FROM ledger_entry WHERE idempotency_key IN (:keys)",
+          Map.of("keys", batch), String.class));
+    }
+    return importedKeys;
+  }
+
+  private static UUID movementKey(String rowId) {
+    return Ids.v5("movement-row:" + rowId);
   }
 
   private void saveJob(String jobId, Kind kind, String name, String sha, List<RowData> rows, Actor actor) {
@@ -476,7 +496,7 @@ public class ImportService {
       long cents = Long.parseLong(v.get("amount_cents"));
       boolean topup = v.get("type").equals("TOPUP");
       String rowId = v.get("row_id");
-      UUID key = rowId.isEmpty() ? Ids.v5(jobId + ":" + r.num()) : Ids.v5("movement-row:" + rowId);
+      UUID key = rowId.isEmpty() ? Ids.v5(jobId + ":" + r.num()) : movementKey(rowId);
       Long customerId = ids.get(v.get("customer_code"));
       if (customerId == null) throw BusinessException.notFound("Cliente " + v.get("customer_code"));
       moves.add(new LedgerService.BulkMove(key, customerId, topup ? EntryType.TOPUP : EntryType.SPEND,
