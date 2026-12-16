@@ -42,19 +42,11 @@ class ApiContractIntegrationTest {
         }
       }
     }
-    // Maintenance operations extend the pinned, backwards-compatible app-hub contract.
-    String base = environment.getProperty("openapi.libreraPuntoAparte.base-path", "/api/v1");
-    expected.add("PATCH " + base + "/ledger/{id}/type");
-    expected.add("DELETE " + base + "/ledger/{id}");
-    expected.add("DELETE " + base + "/customers/{id}");
-    expected.add("POST " + base + "/customers/{source}/merge/{target}");
-    expected.add("POST " + base + "/customers/{id}/movements");
     var actual = new HashSet<String>();
     mappings.getHandlerMethods().forEach((route, handler) -> {
       var controller = handler.getBeanType();
       if (!controller.getPackageName().startsWith("com.papeleria.")) return;
-      if (!controller.equals(com.papeleria.ledger.MovementManagementController.class))
-        assertThat(controller.getDeclaredAnnotation(RequestMapping.class)).isNull();
+      assertThat(controller.getDeclaredAnnotation(RequestMapping.class)).isNull();
       assertThat(handler.getMethod().getDeclaredAnnotation(RequestMapping.class)).isNull();
       for (var verb : route.getMethodsCondition().getMethods()) {
         for (var path : route.getPatternValues()) actual.add(verb + " " + path);

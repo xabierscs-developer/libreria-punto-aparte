@@ -1,6 +1,6 @@
 # Gestión de movimientos y clientes
 
-Extensión compatible del contrato app-hub fijado en pom.xml. Todas las rutas parten de `/api/v1` (o la base configurada) y usan las mismas protecciones de operario, origen y cabecera `X-Requested-With: papeleria-ui` que las operaciones existentes.
+Operaciones definidas en el contrato OpenAPI de app-hub fijado en pom.xml; las rutas y firmas se generan desde ese contrato. Todas las rutas parten de `/api/v1` (o la base configurada) y usan las mismas protecciones de operario, origen y cabecera `X-Requested-With: papeleria-ui` que las operaciones existentes.
 
 | Método | Ruta | Entrada JSON | Resultado |
 | --- | --- | --- | --- |
