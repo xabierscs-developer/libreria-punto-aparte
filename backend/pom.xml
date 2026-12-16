@@ -13,10 +13,12 @@
   <version>1.0.0</version>
   <properties>
     <java.version>21</java.version>
-    <apphub.revision>eac8de532b7bc9464fccb89daafc031ca9450953</apphub.revision>
+    <apphub.revision>7c04b660c0eee236df86dd11dc78c2a60615c396</apphub.revision>
     <apphub.contractSpec>https://raw.githubusercontent.com/xabierscs-developer/app-hub/${apphub.revision}/apps/libreria-punto-aparte/openapi.yaml</apphub.contractSpec>
   </properties>
   <dependencies>
+    <dependency><groupId>org.springframework.security</groupId><artifactId>spring-security-crypto</artifactId></dependency>
+    <dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>1.87</version></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-jackson2</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-validation</artifactId></dependency>

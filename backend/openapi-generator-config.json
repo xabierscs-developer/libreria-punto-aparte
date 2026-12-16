@@ -20,7 +20,17 @@
     "BackupResult": "com.papeleria.backup.BackupController.BackupResult",
     "Receipt": "com.papeleria.export.ReceiptController.Receipt",
     "ImportJob": "com.papeleria.importer.ImportController.ImportResponse",
-    "DashboardSummary": "com.papeleria.dashboard.DashboardController.DashboardResponse"
+    "DashboardSummary": "com.papeleria.dashboard.DashboardController.DashboardResponse",
+    "Account": "com.papeleria.auth.AuthModels.Account",
+    "Session": "com.papeleria.auth.AuthModels.Session",
+    "LoginInput": "com.papeleria.auth.AuthModels.LoginInput",
+    "PasswordInput": "com.papeleria.auth.AuthModels.PasswordInput",
+    "RecoveryInput": "com.papeleria.auth.AuthModels.RecoveryInput",
+    "ConfirmPassword": "com.papeleria.auth.AuthModels.ConfirmPassword",
+    "RecoveryCodes": "com.papeleria.auth.AuthModels.RecoveryCodes",
+    "AccountInput": "com.papeleria.auth.AuthModels.AccountInput",
+    "AccountUpdate": "com.papeleria.auth.AuthModels.AccountUpdate",
+    "TemporaryPassword": "com.papeleria.auth.AuthModels.TemporaryPassword"
   },
   "additionalProperties": {
     "interfaceOnly": true,

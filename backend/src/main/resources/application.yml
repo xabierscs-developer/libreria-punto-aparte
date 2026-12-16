@@ -45,3 +45,6 @@ management:
       group:
         readiness:
           include: readinessState,db
+
+papeleria:
+  session-cookie: ${PAPELERIA_SESSION_COOKIE:papeleria_session}
