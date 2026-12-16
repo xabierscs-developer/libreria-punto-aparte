@@ -161,6 +161,41 @@ class FeaturesIntegrationTest {
   }
 
   @Test
+  void importSignedAmountsAndLocalizedNegativeCustomerBalances() throws Exception {
+    String clients = "code;name;saldo\nSIGNED;Saldo negativo;−75,00\nPLUS;Saldo positivo;+10.50\nZERO;Saldo cero;0\n";
+    var clientJob = json(upload("CUSTOMERS", "signed-customers.csv", clients.getBytes(StandardCharsets.UTF_8)));
+    assertThat(clientJob.get("errorRows").asInt()).isZero();
+    mvc.perform(mut(post("/api/v1/imports/" + clientJob.get("id").asText() + "/confirm"))).andExpect(status().isOk());
+    assertThat(customerByCode("SIGNED").get("balanceCents").asLong()).isEqualTo(-7500);
+    assertThat(customerByCode("PLUS").get("balanceCents").asLong()).isEqualTo(1050);
+    assertThat(customerByCode("ZERO").get("balanceCents").asLong()).isZero();
+    String moves = "row_id;customer_code;type;amount;note\nsgn1;SIGNED;INGRESO;-7,50;correccion\nsgn2;SIGNED;GASTO;−2.50;gasto\nsgn3;SIGNED;INGRESO;+20,00;ingreso\nsgn4;SIGNED;INGRESO;0;sin efecto\n";
+    var job = json(upload("MOVEMENTS", "signed-movements.csv", moves.getBytes(StandardCharsets.UTF_8)));
+    assertThat(job.get("errorRows").asInt()).isZero();
+    mvc.perform(mut(post("/api/v1/imports/" + job.get("id").asText() + "/confirm"))).andExpect(status().isOk());
+    assertThat(customerByCode("SIGNED").get("balanceCents").asLong()).isEqualTo(-6500);
+  }
+
+  @Test
+  void importXlsxNegativeBalancesWithCurrencyAndGrouping() throws Exception {
+    byte[] bytes;
+    try (var workbook = new XSSFWorkbook(); var out = new ByteArrayOutputStream()) {
+      var sheet = workbook.createSheet("Clientes");
+      var header = sheet.createRow(0);
+      header.createCell(0).setCellValue("code"); header.createCell(1).setCellValue("name"); header.createCell(2).setCellValue("saldo");
+      var row = sheet.createRow(1);
+      row.createCell(0).setCellValue("XLSNEG"); row.createCell(1).setCellValue("Deuda Excel");
+      var amount = row.createCell(2); amount.setCellValue(-1234.56);
+      var style = workbook.createCellStyle(); style.setDataFormat(workbook.createDataFormat().getFormat("#,##0.00 €")); amount.setCellStyle(style);
+      workbook.write(out); bytes = out.toByteArray();
+    }
+    var job = json(upload("CUSTOMERS", "negative.xlsx", bytes));
+    assertThat(job.get("errorRows").asInt()).isZero();
+    mvc.perform(mut(post("/api/v1/imports/" + job.get("id").asText() + "/confirm"))).andExpect(status().isOk());
+    assertThat(customerByCode("XLSNEG").get("balanceCents").asLong()).isEqualTo(-123456);
+  }
+
+  @Test
   void importWithErrorsCannotBeConfirmed() throws Exception {
     String csv = "code,name,initial_balance\nE1,Uno,1.234\nE1,Dos,5\n,Sin código,\n";
     var res = upload("CUSTOMERS", "malo.csv", csv.getBytes(StandardCharsets.UTF_8));
