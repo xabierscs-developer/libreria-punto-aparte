@@ -227,6 +227,79 @@ public class LedgerService {
     return findByIdOpt(id).orElseThrow(() -> BusinessException.notFound("Movimiento"));
   }
 
+  public void recalculate(long customerId) {
+    long balance = 0;
+    var entries = jdbc.query("SELECT * FROM ledger_entry WHERE customer_id=? ORDER BY created_at,id", MAPPER, customerId);
+    for (var entry : entries) {
+      balance = Math.addExact(balance, entry.amountCents());
+      jdbc.update("UPDATE ledger_entry SET balance_after_cents=? WHERE id=?", balance, entry.id());
+    }
+    jdbc.update("UPDATE customer_balance SET balance_cents=?, version=version+1, last_entry_at=?, updated_at=? WHERE customer_id=?",
+        balance, entries.isEmpty() ? null : entries.get(entries.size()-1).createdAt(),
+        com.papeleria.common.TimeRange.format(java.time.Instant.now()), customerId);
+  }
+
+  public LedgerEntry correct(long id, EntryType type, Actor actor) {
+    var old = findById(id);
+    requireEditable(old);
+    if (type != EntryType.TOPUP && type != EntryType.SPEND && type != EntryType.REFUND && type != EntryType.ADJUST)
+      throw BusinessException.validation("Tipo de movimiento no válido");
+    if (type == EntryType.REFUND || type == EntryType.ADJUST) requireNote(old.note());
+    long amount = type == EntryType.TOPUP ? Math.abs(old.amountCents())
+        : type == EntryType.ADJUST ? old.amountCents() : -Math.abs(old.amountCents());
+    jdbc.update("UPDATE ledger_entry SET type=?, amount_cents=? WHERE id=?", type.name(), amount, id);
+    recalculate(old.customerId());
+    var updated = findById(id);
+    audit.record("LEDGER_CORRECTED", "ledger_entry", id, old, updated, actor);
+    return updated;
+  }
+
+  private void requireEditable(LedgerEntry entry) {
+    if (entry.type() == EntryType.REVERSAL || jdbc.queryForObject(
+        "SELECT COUNT(*) FROM ledger_entry WHERE reverses_entry_id=?", Integer.class, entry.id()) > 0)
+      throw BusinessException.conflict("LINKED_REVERSAL", "No se puede modificar un movimiento vinculado a una anulación");
+  }
+
+  public void delete(long id, Actor actor) {
+    var old = findById(id);
+    requireEditable(old);
+    jdbc.update("DELETE FROM ledger_entry WHERE id=?", id);
+    recalculate(old.customerId());
+    audit.record("LEDGER_DELETED", "ledger_entry", id, old, null, actor);
+  }
+
+  public void merge(long source, long target, Actor actor) {
+    if (source == target) throw BusinessException.validation("Selecciona un cliente diferente");
+    var customers = jdbc.queryForList("SELECT * FROM customer WHERE id IN (?,?)", source, target);
+    if (customers.size() != 2) throw BusinessException.notFound("Cliente");
+    var active = jdbc.queryForObject("SELECT active FROM customer WHERE id=?", Integer.class, target);
+    if (active == null || active == 0) throw BusinessException.validation("El destino debe estar activo");
+    int count = jdbc.update("UPDATE ledger_entry SET customer_id=? WHERE customer_id=?", target, source);
+    recalculate(target);
+    jdbc.update("DELETE FROM customer_balance WHERE customer_id=?", source);
+    jdbc.update("DELETE FROM customer WHERE id=?", source);
+    audit.record("CUSTOMERS_MERGED", "customer", source, customers,
+        Map.of("targetId", target, "movements", count), actor);
+  }
+
+  public Result dated(UUID key, long customerId, EntryType type, long cents, String note, String date, Actor actor) {
+    if (type == EntryType.REVERSAL) throw BusinessException.validation("Tipo no válido");
+    if (type == EntryType.ADJUST) { if (cents == 0) throw BusinessException.validation("Importe no válido"); requireNote(note); }
+    else requirePositive(cents);
+    if (type == EntryType.REFUND) requireNote(note);
+    String timestamp = date == null ? null : com.papeleria.common.TimeRange.from(date);
+    long amount = type == EntryType.SPEND || type == EntryType.REFUND ? -cents : cents;
+    var result = apply(new Cmd(key, customerId, type, amount, note, Source.UI, null, null), actor);
+    if (result.replay() && timestamp != null && !timestamp.equals(result.entry().createdAt()))
+      throw BusinessException.conflict("IDEMPOTENCY_CONFLICT", "La clave ya se utilizó con otra fecha");
+    if (!result.replay() && timestamp != null) {
+      jdbc.update("UPDATE ledger_entry SET created_at=? WHERE id=?", timestamp, result.entry().id());
+      recalculate(customerId);
+      audit.record("LEDGER_DATE_SET", "ledger_entry", result.entry().id(), null, Map.of("createdAt", timestamp), actor);
+    }
+    return new Result(findById(result.entry().id()), result.replay());
+  }
+
   private static void requirePositive(long cents) {
     if (cents <= 0) throw BusinessException.validation("El importe debe ser mayor que 0");
   }

@@ -81,6 +81,27 @@ class MoneyFlowsApiTest {
   }
 
   @Test
+  void managementRoutesCorrectDeleteMergeAndReportDebt() throws Exception {
+    long source = createCustomer("MERGE-SRC"), target = createCustomer("MERGE-DST");
+    var created = money(source, "movements", "{\"type\":\"TOPUP\",\"amountCents\":1000,\"date\":\"2025-01-02\"}");
+    assertThat(created.getResponse().getStatus()).isEqualTo(200);
+    long id = json(created).get("id").asLong();
+    mvc.perform(mut(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/v1/ledger/" + id + "/type"))
+        .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"SPEND\"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.amountCents").value(-1000));
+    assertThat(balance(source)).isEqualTo(-1000);
+    mvc.perform(get("/api/v1/dashboard/summary")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.pendingDebtCents").isNumber()).andExpect(jsonPath("$.availableBalanceCents").isNumber());
+    mvc.perform(mut(post("/api/v1/customers/" + source + "/merge/" + target))).andExpect(status().isOk());
+    assertThat(balance(target)).isEqualTo(-1000);
+    mvc.perform(get("/api/v1/customers/" + source)).andExpect(status().isNotFound());
+    mvc.perform(mut(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/ledger/" + id)))
+        .andExpect(status().isOk());
+    assertThat(balance(target)).isZero();
+    assertThat(audit("CUSTOMERS_MERGED", source, "customer")).isEqualTo(1);
+  }
+
+  @Test
   void staleIfMatchReturns409() throws Exception {
     long id = createCustomer("STALE1");
     var c = json(mvc.perform(get("/api/v1/customers/" + id)).andReturn());

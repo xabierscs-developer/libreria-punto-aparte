@@ -39,6 +39,8 @@ public class DashboardQueries {
     out.put("totalBalanceCents", read.queryForObject(
         "SELECT COALESCE(SUM(balance_cents),0) FROM customer_balance", Long.class));
 
+    out.put("availableBalanceCents", read.queryForObject("SELECT COALESCE(SUM(GREATEST(balance_cents,0)),0) FROM customer_balance", Long.class));
+    out.put("pendingDebtCents", read.queryForObject("SELECT -COALESCE(SUM(LEAST(balance_cents,0)),0) FROM customer_balance", Long.class));
     List<Map<String, Object>> series = read.queryForList("""
         SELECT DATE(CONVERT_TZ(STR_TO_DATE(created_at,'%Y-%m-%dT%H:%i:%s.%fZ'),'+00:00','Europe/Madrid')) AS day,
                COALESCE(SUM(CASE WHEN effective_type='TOPUP' THEN amount_cents END),0)  AS topupsCents,
