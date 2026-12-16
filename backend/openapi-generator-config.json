@@ -20,7 +20,9 @@
     "BackupResult": "com.papeleria.backup.BackupController.BackupResult",
     "Receipt": "com.papeleria.export.ReceiptController.Receipt",
     "ImportJob": "com.papeleria.importer.ImportController.ImportResponse",
-    "DashboardSummary": "com.papeleria.dashboard.DashboardController.DashboardResponse"
+    "DashboardSummary": "com.papeleria.dashboard.DashboardController.DashboardResponse",
+    "MovementTypeInput": "com.papeleria.ledger.MovementManagementController.TypeInput",
+    "DatedMovementInput": "com.papeleria.ledger.MovementManagementController.MovementInput"
   },
   "additionalProperties": {
     "interfaceOnly": true,

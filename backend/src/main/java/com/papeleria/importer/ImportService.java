@@ -290,13 +290,20 @@ public class ImportService {
         if (cust == null) r.err("customer_code", "el cliente no existe");
         else if (!cust.active()) r.err("customer_code", "el cliente está de baja");
       }
-      String type = v.get("type").toUpperCase(Locale.ROOT);
-      if (!type.equals("TOPUP") && !type.equals("SPEND")) r.err("type", "debe ser TOPUP o SPEND");
+      String type = switch (v.get("type").toUpperCase(Locale.ROOT)) {
+        case "INGRESO", "INGRESOS" -> "TOPUP";
+        case "GASTO", "GASTOS" -> "SPEND";
+        default -> v.get("type").toUpperCase(Locale.ROOT);
+      };
+      if (!type.equals("TOPUP") && !type.equals("SPEND")) r.err("type", "debe ser INGRESO/TOPUP o GASTO/SPEND");
       else v.put("type", type);
       try {
         long cents = Money.parse(v.get("amount"));
-        if (cents <= 0) r.err("amount", "debe ser mayor que 0");
-        else v.put("amount_cents", String.valueOf(cents));
+        if (cents == Long.MIN_VALUE) r.err("amount", "importe fuera de rango");
+        else {
+          v.put("amount_cents", String.valueOf(Math.abs(cents)));
+          if (cents < 0 && (type.equals("TOPUP") || type.equals("SPEND"))) v.put("type", "SPEND");
+        }
       } catch (IllegalArgumentException e) {
         r.err("amount", e.getMessage());
       }
@@ -524,6 +531,7 @@ public class ImportService {
       UUID key = rowId.isEmpty() ? Ids.v5(jobId + ":" + r.num()) : movementKey(rowId);
       Long customerId = ids.get(v.get("customer_code"));
       if (customerId == null) throw BusinessException.notFound("Cliente " + v.get("customer_code"));
+      if (signedMovementCents(v) == 0) continue; // Accepted row without a financial effect.
       moves.add(new LedgerService.BulkMove(key, customerId, EntryType.valueOf(v.get("type")),
           signedMovementCents(v), v.get("note").isEmpty() ? null : v.get("note"),
           movementTimestamp(v.get("date"))));

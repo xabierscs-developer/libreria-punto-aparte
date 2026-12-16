@@ -157,12 +157,34 @@ class LedgerIntegrationTest {
   }
 
   @Test
-  void ledgerIsAppendOnly() {
-    long id = newCustomer(1_000);
-    assertThatThrownBy(() -> jdbc.update("UPDATE ledger_entry SET note='x' WHERE customer_id=?", id))
-        .isInstanceOf(DataAccessException.class);
-    assertThatThrownBy(() -> jdbc.update("DELETE FROM ledger_entry WHERE customer_id=?", id))
-        .isInstanceOf(DataAccessException.class);
+  void correctionsDeletionAndMergeRecalculateAndAudit() {
+    long source = newCustomer(0), target = newCustomer(500);
+    var income = ledger.dated(UUID.randomUUID(), source, com.papeleria.ledger.EntryType.TOPUP,
+        1000, null, "2025-01-02", A).entry();
+    var spend = ledger.spend(UUID.randomUUID(), source, 200, null, A).entry();
+    ledger.correct(income.id(), com.papeleria.ledger.EntryType.SPEND, A);
+    assertThat(balance(source)).isEqualTo(-1200);
+    assertThat(ledger.findById(spend.id()).balanceAfterCents()).isEqualTo(-1200);
+    ledger.delete(spend.id(), A);
+    assertThat(balance(source)).isEqualTo(-1000);
+    ledger.merge(source, target, A);
+    assertThat(balance(target)).isEqualTo(-500);
+    assertThat(ledger.findById(income.id()).customerId()).isEqualTo(target);
+    assertThat(ledger.findById(income.id()).createdAt()).startsWith("2025-01-01T23:00");
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM customer WHERE id=?", Integer.class, source)).isZero();
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action IN ('LEDGER_CORRECTED','LEDGER_DELETED','CUSTOMERS_MERGED') AND actor_login='test'", Integer.class)).isGreaterThanOrEqualTo(3);
+  }
+
+  @Test
+  void failedMergeAndLinkedCorrectionLeaveBalancesIntact() {
+    long source = newCustomer(1000);
+    assertThatThrownBy(() -> ledger.merge(source, source, A)).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> ledger.merge(source, Long.MAX_VALUE, A)).isInstanceOf(BusinessException.class);
+    var entry = ledger.spend(UUID.randomUUID(), source, 100, null, A).entry();
+    ledger.reverse(UUID.randomUUID(), entry.id(), "Error", A);
+    assertThatThrownBy(() -> ledger.delete(entry.id(), A)).isInstanceOf(BusinessException.class);
+    assertThatThrownBy(() -> ledger.correct(entry.id(), com.papeleria.ledger.EntryType.TOPUP, A)).isInstanceOf(BusinessException.class);
+    assertThat(balance(source)).isEqualTo(1000);
   }
 
   @Test
