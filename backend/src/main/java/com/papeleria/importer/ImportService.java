@@ -17,6 +17,7 @@ import com.papeleria.ledger.LedgerService;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -39,6 +40,7 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -121,7 +123,8 @@ public class ImportService {
   // ---------------------------------------------------------------- subida y validación
 
   public Map<String, Object> upload(String kindStr, MultipartFile file, Actor actor) throws IOException {
-    Kind kind = Kind.parse(kindStr);
+    boolean preserveBalance = kindStr != null && kindStr.strip().equalsIgnoreCase("MOVEMENT_HISTORY");
+    Kind kind = preserveBalance ? Kind.MOVEMENTS : Kind.parse(kindStr);
     if (file == null || file.isEmpty()) throw BusinessException.validation("Fichero vacío");
     if (file.getSize() > MAX_BYTES) throw fileTooLarge();
     String name = safeName(file.getOriginalFilename());
@@ -141,8 +144,8 @@ public class ImportService {
       List<RowData> rows = parse(tmp, xlsx, kind);
       String jobId = UUID.randomUUID().toString();
       tx.executeWithoutResult(st -> {
-        if (kind == Kind.CUSTOMERS) validateCustomers(rows); else validateMovements(rows);
-        saveJob(jobId, kind, name, sha, rows, actor);
+        if (kind == Kind.CUSTOMERS) validateCustomers(rows); else validateMovements(rows, preserveBalance);
+        saveJob(jobId, kind, name, sha, rows, preserveBalance, actor);
       });
       return preview(jobId);
     } finally {
@@ -248,8 +251,7 @@ public class ImportService {
       if (!bal.isEmpty()) {
         try {
           long cents = Money.parse(bal);
-          if (cents < 0) r.err("initial_balance", "no puede ser negativo");
-          else v.put("initial_cents", String.valueOf(cents));
+          v.put("initial_cents", String.valueOf(cents));
         } catch (IllegalArgumentException e) {
           r.err("initial_balance", e.getMessage());
         }
@@ -257,7 +259,7 @@ public class ImportService {
     }
   }
 
-  private record Cust(long id, boolean active, long balance) {}
+  private record Cust(boolean active, long balance) {}
 
   private static final DateTimeFormatter MOVEMENT_DATE =
       DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
@@ -269,32 +271,30 @@ public class ImportService {
     return TimeRange.format(day.atStartOfDay(TimeRange.ZONE).toInstant());
   }
 
-  private void validateMovements(List<RowData> rows) {
+  private void validateMovements(List<RowData> rows, boolean preserveBalance) {
     Map<String, Cust> byCode = new HashMap<>();
     jdbc.query("""
-        SELECT c.code, c.id, c.active, b.balance_cents
+        SELECT c.code, c.active, b.balance_cents
           FROM customer c JOIN customer_balance b ON b.customer_id = c.id
         """, rs -> {
-      byCode.put(rs.getString(1), new Cust(rs.getLong(2), rs.getInt(3) == 1, rs.getLong(4)));
+      byCode.put(rs.getString(1), new Cust(rs.getInt(2) == 1, rs.getLong(3)));
     });
-    Map<Long, Long> running = new HashMap<>();
+    Set<String> importedKeys = importedMovementKeys(rows);
     Set<String> rowIds = new HashSet<>();
     for (RowData r : rows) {
       var v = r.values;
-      Cust cust = null;
       String code = v.get("customer_code");
       if (code.isEmpty()) r.err("customer_code", "obligatorio");
       else {
-        cust = byCode.get(code);
+        Cust cust = byCode.get(code);
         if (cust == null) r.err("customer_code", "el cliente no existe");
         else if (!cust.active()) r.err("customer_code", "el cliente está de baja");
       }
       String type = v.get("type").toUpperCase(Locale.ROOT);
       if (!type.equals("TOPUP") && !type.equals("SPEND")) r.err("type", "debe ser TOPUP o SPEND");
       else v.put("type", type);
-      long cents = 0;
       try {
-        cents = Money.parse(v.get("amount"));
+        long cents = Money.parse(v.get("amount"));
         if (cents <= 0) r.err("amount", "debe ser mayor que 0");
         else v.put("amount_cents", String.valueOf(cents));
       } catch (IllegalArgumentException e) {
@@ -309,28 +309,74 @@ public class ImportService {
       if (!rowId.isEmpty()) {
         if (rowId.length() > 100) r.err("row_id", "máximo 100 caracteres");
         else if (!rowIds.add(rowId)) r.err("row_id", "row_id repetido en el fichero");
-        else {
-          Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entry WHERE idempotency_key = ?",
-              Integer.class, Ids.v5("movement-row:" + rowId).toString());
-          if (n != null && n > 0) r.err("row_id", "ya fue importado anteriormente");
+        else if (importedKeys.contains(movementKey(rowId).toString())) {
+          r.err("row_id", "ya fue importado anteriormente");
         }
       }
       if (v.get("note").length() > 500) r.err("note", "máximo 500 caracteres");
-      if (r.errors.isEmpty() && cust != null) {
-        long signed = type.equals("TOPUP") ? cents : -cents;
-        long next = running.getOrDefault(cust.id(), cust.balance()) + signed;
-        if (next < 0) r.err("amount", "saldo insuficiente (saldo acumulado: " + Money.format(next) + ")");
-        else running.put(cust.id(), next);
+    }
+    validateMovementBalances(rows, byCode, preserveBalance);
+  }
+
+  private void validateMovementBalances(List<RowData> rows, Map<String, Cust> byCode, boolean preserveBalance) {
+    Map<String, BigInteger> offsets = new HashMap<>();
+    if (preserveBalance) {
+      for (RowData row : rows) {
+        if (row.errors.isEmpty()) {
+          offsets.merge(row.values.get("customer_code"), BigInteger.valueOf(signedMovementCents(row.values)).negate(),
+              BigInteger::add);
+        }
+      }
+    }
+    Map<String, Long> running = new HashMap<>();
+    for (RowData row : rows) {
+      if (!row.errors.isEmpty()) continue;
+      String code = row.values.get("customer_code");
+      long balance = running.getOrDefault(code, byCode.get(code).balance());
+      try {
+        BigInteger offset = offsets.remove(code);
+        if (offset != null) balance = Math.addExact(balance, offset.longValueExact());
+        running.put(code, Math.addExact(balance, signedMovementCents(row.values)));
+      } catch (ArithmeticException e) {
+        row.err("amount", "el saldo acumulado queda fuera del rango permitido");
+        running.put(code, balance);
       }
     }
   }
 
-  private void saveJob(String jobId, Kind kind, String name, String sha, List<RowData> rows, Actor actor) {
+  private static long signedMovementCents(Map<String, String> values) {
+    long cents = Long.parseLong(values.get("amount_cents"));
+    return values.get("type").equals("TOPUP") ? cents : -cents;
+  }
+
+  private Set<String> importedMovementKeys(List<RowData> rows) {
+    var keys = rows.stream().map(r -> r.values.get("row_id"))
+        .filter(rowId -> !rowId.isEmpty() && rowId.length() <= 100)
+        .distinct().map(rowId -> movementKey(rowId).toString()).toList();
+    var importedKeys = new HashSet<String>();
+    var namedJdbc = new NamedParameterJdbcTemplate(jdbc);
+    int batchSize = 1_000;
+    for (int start = 0; start < keys.size(); start += batchSize) {
+      var batch = keys.subList(start, Math.min(start + batchSize, keys.size()));
+      importedKeys.addAll(namedJdbc.queryForList(
+          "SELECT idempotency_key FROM ledger_entry WHERE idempotency_key IN (:keys)",
+          Map.of("keys", batch), String.class));
+    }
+    return importedKeys;
+  }
+
+  private static UUID movementKey(String rowId) {
+    return Ids.v5("movement-row:" + rowId);
+  }
+
+  private void saveJob(String jobId, Kind kind, String name, String sha, List<RowData> rows,
+                       boolean preserveBalance, Actor actor) {
     int bad = (int) rows.stream().filter(r -> !r.errors.isEmpty()).count();
     jdbc.update("""
-        INSERT INTO import_job(id, kind, file_name, file_sha256, status, total_rows, ok_rows, error_rows, actor_login)
-        VALUES (?,?,?,?, 'VALIDATED', ?,?,?,?)
-        """, jobId, kind.name(), name, sha, rows.size(), rows.size() - bad, bad, actor.login());
+        INSERT INTO import_job(id, kind, file_name, file_sha256, status, total_rows, ok_rows, error_rows, actor_login,
+                               preserve_balance)
+        VALUES (?,?,?,?, 'VALIDATED', ?,?,?,?,?)
+        """, jobId, kind.name(), name, sha, rows.size(), rows.size() - bad, bad, actor.login(), preserveBalance);
     jdbc.batchUpdate("INSERT INTO import_row(job_id, row_num, raw, error) VALUES (?,?,?,?)", rows, 500,
         (ps, r) -> {
           ps.setString(1, jobId);
@@ -353,7 +399,8 @@ public class ImportService {
   public Map<String, Object> preview(String jobId) {
     var job = read.queryForList("""
         SELECT id, kind, file_name AS fileName, status, total_rows AS totalRows, ok_rows AS okRows,
-               error_rows AS errorRows, created_at AS createdAt, executed_at AS executedAt
+               error_rows AS errorRows, created_at AS createdAt, executed_at AS executedAt,
+               preserve_balance AS preserveBalance
           FROM import_job WHERE id = ?
         """, jobId);
     if (job.isEmpty()) throw BusinessException.notFound("Importación");
@@ -416,10 +463,11 @@ public class ImportService {
 
   private void execute(String jobId, Actor actor) {
     var jobs = jdbc.queryForList(
-        "SELECT kind, file_sha256, status, error_rows FROM import_job WHERE id = ?", jobId);
+        "SELECT kind, file_sha256, status, error_rows, preserve_balance FROM import_job WHERE id = ?", jobId);
     if (jobs.isEmpty()) throw BusinessException.notFound("Importación");
     var job = jobs.get(0);
     Kind kind = Kind.valueOf((String) job.get("kind"));
+    boolean preserveBalance = Boolean.TRUE.equals(job.get("preserve_balance"));
     String status = (String) job.get("status");
     if (!status.equals("VALIDATED")) {
       throw BusinessException.conflict("INVALID_STATE", "La importación no está pendiente de confirmar (" + status + ")");
@@ -434,7 +482,7 @@ public class ImportService {
     var rows = jdbc.query("SELECT row_num, raw FROM import_row WHERE job_id = ? ORDER BY row_num",
         (rs, i) -> new RawRow(rs.getInt(1), rs.getString(2)), jobId);
     if (kind == Kind.MOVEMENTS) {
-      importMovements(jobId, rows, actor);
+      importMovements(jobId, rows, preserveBalance, actor);
     } else {
       for (RawRow r : rows) importCustomer(jobId, r.num(), parseRow(r.raw()), actor);
     }
@@ -442,16 +490,19 @@ public class ImportService {
         UPDATE import_job SET status = 'EXECUTED', executed_at = CONCAT(LEFT(DATE_FORMAT(UTC_TIMESTAMP(3),'%Y-%m-%dT%H:%i:%s.%f'),23),'Z')
          WHERE id = ? AND status = 'VALIDATED'
         """, jobId);
-    audit.record("IMPORT_EXECUTED", "import_job", jobId, null, Map.of("kind", kind.name(), "rows", rows.size()), actor);
+    audit.record("IMPORT_EXECUTED", "import_job", jobId, null,
+        Map.of("kind", kind.name(), "rows", rows.size(), "preserveBalance", preserveBalance), actor);
   }
 
   private void importCustomer(String jobId, int num, Map<String, String> v, Actor actor) {
     long id = customers.createBulk(new CustomerService.Input(v.get("code"), v.get("name"), v.get("phone"),
         v.get("document"), v.get("notes")));
     String cents = v.get("initial_cents");
-    if (cents != null && !cents.isEmpty() && Long.parseLong(cents) > 0) {
-      ledger.applyBulk(new LedgerService.Cmd(Ids.v5(jobId + ":" + num), id, EntryType.TOPUP,
-          Long.parseLong(cents), "Saldo inicial importado", Source.IMPORT, null, jobId), actor);
+    if (cents != null && !cents.isEmpty() && Long.parseLong(cents) != 0) {
+      long value = Long.parseLong(cents);
+      ledger.applyBulk(new LedgerService.Cmd(Ids.v5(jobId + ":" + num), id,
+          value > 0 ? EntryType.TOPUP : EntryType.ADJUST, value, "Saldo inicial importado",
+          Source.IMPORT, null, jobId), actor);
     }
   }
 
@@ -463,23 +514,44 @@ public class ImportService {
     }
   }
 
-  private void importMovements(String jobId, List<RawRow> rows, Actor actor) {
+  private void importMovements(String jobId, List<RawRow> rows, boolean preserveBalance, Actor actor) {
     Map<String, Long> ids = new HashMap<>();
     jdbc.query("SELECT code, id FROM customer", rs -> { ids.put(rs.getString(1), rs.getLong(2)); });
     var moves = new ArrayList<LedgerService.BulkMove>(rows.size());
     for (RawRow r : rows) {
       var v = parseRow(r.raw());
-      long cents = Long.parseLong(v.get("amount_cents"));
-      boolean topup = v.get("type").equals("TOPUP");
       String rowId = v.get("row_id");
-      UUID key = rowId.isEmpty() ? Ids.v5(jobId + ":" + r.num()) : Ids.v5("movement-row:" + rowId);
+      UUID key = rowId.isEmpty() ? Ids.v5(jobId + ":" + r.num()) : movementKey(rowId);
       Long customerId = ids.get(v.get("customer_code"));
       if (customerId == null) throw BusinessException.notFound("Cliente " + v.get("customer_code"));
-      moves.add(new LedgerService.BulkMove(key, customerId, topup ? EntryType.TOPUP : EntryType.SPEND,
-          topup ? cents : -cents, v.get("note").isEmpty() ? null : v.get("note"),
+      moves.add(new LedgerService.BulkMove(key, customerId, EntryType.valueOf(v.get("type")),
+          signedMovementCents(v), v.get("note").isEmpty() ? null : v.get("note"),
           movementTimestamp(v.get("date"))));
     }
-    ledger.applyBulkBatch(moves, jobId, actor);
+    ledger.applyBulkBatch(preserveBalance ? withHistoricalAdjustments(moves, jobId) : moves, jobId, actor);
+  }
+
+  private List<LedgerService.BulkMove> withHistoricalAdjustments(List<LedgerService.BulkMove> moves, String jobId) {
+    Map<Long, BigInteger> offsets = new HashMap<>();
+    for (var move : moves) {
+      offsets.merge(move.customerId(), BigInteger.valueOf(move.signedCents()).negate(), BigInteger::add);
+    }
+    var adjusted = new ArrayList<LedgerService.BulkMove>(moves.size() + offsets.size());
+    for (var move : moves) {
+      BigInteger offset = offsets.remove(move.customerId());
+      if (offset != null && offset.signum() != 0) {
+        long cents;
+        try {
+          cents = offset.longValueExact();
+        } catch (ArithmeticException e) {
+          throw BusinessException.conflict("BALANCE_OUT_OF_RANGE", "El ajuste del historial queda fuera del rango permitido");
+        }
+        adjusted.add(new LedgerService.BulkMove(Ids.v5(jobId + ":history:" + move.customerId()), move.customerId(),
+            EntryType.ADJUST, cents, "Ajuste por historial incluido en el saldo", move.createdAt()));
+      }
+      adjusted.add(move);
+    }
+    return adjusted;
   }
 
   public void discard(String jobId) {

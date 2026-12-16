@@ -89,31 +89,27 @@ class LedgerIntegrationTest {
   }
 
   @Test
-  void fiftyParallelSpendsOnlyTenSucceed() throws Exception {
+  void parallelSpendsCanDriveBalanceNegative() throws Exception {
     long id = newCustomer(10_000);
     var pool = Executors.newFixedThreadPool(16);
     var latch = new CountDownLatch(1);
     var ok = new AtomicInteger();
-    var insufficient = new AtomicInteger();
     var futures = new ArrayList<java.util.concurrent.Future<?>>();
     for (int i = 0; i < 50; i++) {
       futures.add(pool.submit(() -> {
         latch.await();
-        try {
-          ledger.spend(UUID.randomUUID(), id, 1_000, null, A);
-          ok.incrementAndGet();
-        } catch (BusinessException e) {
-          if (e.code().equals("INSUFFICIENT_BALANCE")) insufficient.incrementAndGet();
-        }
+        ledger.spend(UUID.randomUUID(), id, 1_000, null, A);
+        ok.incrementAndGet();
         return null;
       }));
     }
     latch.countDown();
     for (var f : futures) f.get();
     pool.shutdown();
-    assertThat(ok.get()).isEqualTo(10);
-    assertThat(insufficient.get()).isEqualTo(40);
-    assertThat(balance(id)).isZero();
+    assertThat(ok.get()).isEqualTo(50);
+    assertThat(balance(id)).isEqualTo(-40_000);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entry WHERE customer_id=? AND type='SPEND'",
+        Integer.class, id)).isEqualTo(50);
   }
 
   @Test
@@ -155,8 +151,9 @@ class LedgerIntegrationTest {
         .extracting("code").isEqualTo("ALREADY_A_REVERSAL");
 
     ledger.spend(UUID.randomUUID(), id, 3_000, null, A);
-    assertThatThrownBy(() -> ledger.reverse(UUID.randomUUID(), topup.id(), "gastada", A))
-        .extracting("code").isEqualTo("INSUFFICIENT_BALANCE");
+    var revTopup = ledger.reverse(UUID.randomUUID(), topup.id(), "gastada", A).entry();
+    assertThat(revTopup.amountCents()).isEqualTo(-3_000);
+    assertThat(balance(id)).isEqualTo(-3_000);
   }
 
   @Test

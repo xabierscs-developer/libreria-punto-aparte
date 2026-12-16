@@ -151,6 +151,16 @@ class FeaturesIntegrationTest {
   }
 
   @Test
+  void importCustomersAllowsNegativeInitialBalance() throws Exception {
+    String csv = "code;name;initial_balance\nNEG1;Cliente con deuda;-7,50\n";
+    var job = json(upload("CUSTOMERS", "clientes-negativo.csv", csv.getBytes(StandardCharsets.UTF_8)));
+    assertThat(job.get("errorRows").asInt()).isZero();
+    mvc.perform(mut(post("/api/v1/imports/" + job.get("id").asText() + "/confirm")))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("EXECUTED"));
+    assertThat(customerByCode("NEG1").get("balanceCents").asLong()).isEqualTo(-750);
+  }
+
+  @Test
   void importWithErrorsCannotBeConfirmed() throws Exception {
     String csv = "code,name,initial_balance\nE1,Uno,1.234\nE1,Dos,5\n,Sin código,\n";
     var res = upload("CUSTOMERS", "malo.csv", csv.getBytes(StandardCharsets.UTF_8));
@@ -184,23 +194,123 @@ class FeaturesIntegrationTest {
   }
 
   @Test
-  void importMovementsChecksAccumulatedBalance() throws Exception {
+  void importMovementsAllowsNegativeBalance() throws Exception {
     createCustomer("MV1", "Mov Uno");
-    String bad = "row_id,customer_code,type,amount,note\nbad-1,MV1,TOPUP,5.00,x\nbad-2,MV1,SPEND,9.00,y\n";
-    var badJob = json(upload("MOVEMENTS", "mov-bad.csv", bad.getBytes(StandardCharsets.UTF_8)));
-    assertThat(badJob.get("errorRows").asInt()).isEqualTo(1);
-    assertThat(badJob.get("errors").get(0).get("errors").get(0).get("message").asText()).contains("saldo insuficiente");
-
-    String ok = "row_id,customer_code,type,amount,note\nok-1,MV1,TOPUP,10.00,recarga\nok-2,MV1,SPEND,2.50,compra\n";
-    var job = json(upload("MOVEMENTS", "mov-ok.csv", ok.getBytes(StandardCharsets.UTF_8)));
+    String csv = "row_id,customer_code,type,amount,note\nneg-1,MV1,TOPUP,5.00,x\nneg-2,MV1,SPEND,9.00,y\n";
+    var job = json(upload("MOVEMENTS", "mov-neg.csv", csv.getBytes(StandardCharsets.UTF_8)));
+    assertThat(job.get("errorRows").asInt()).isZero();
     String id = job.get("id").asText();
     mvc.perform(mut(post("/api/v1/imports/" + id + "/confirm"))).andExpect(status().isOk());
-    assertThat(customerByCode("MV1").get("balanceCents").asLong()).isEqualTo(750);
+    assertThat(customerByCode("MV1").get("balanceCents").asLong()).isEqualTo(-400);
 
     // misma row_id en otro fichero distinto: se detecta como ya importada
-    String dup = "row_id,customer_code,type,amount,note\nok-1,MV1,TOPUP,10.00,otra vez\n";
+    String dup = """
+        row_id,customer_code,type,amount,note
+        neg-1,MV1,TOPUP,10.00,otra vez
+        neg-1,MV1,TOPUP,10.00,repetida
+        neg-3,MV1,TOPUP,10.00,nueva
+        """;
     var dupJob = json(upload("MOVEMENTS", "mov-dup.csv", dup.getBytes(StandardCharsets.UTF_8)));
-    assertThat(dupJob.get("errorRows").asInt()).isEqualTo(1);
+    assertThat(dupJob.get("errorRows").asInt()).isEqualTo(2);
+    assertThat(dupJob.at("/errors/0/errors/0/message").asText()).isEqualTo("ya fue importado anteriormente");
+    assertThat(dupJob.at("/errors/1/errors/0/message").asText()).isEqualTo("row_id repetido en el fichero");
+  }
+
+  @Test
+  void importHistoricalMovementsPreservesTheCurrentBalance(
+      @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
+    String customers = "code,name,initial_balance\nHIST1,Cliente con saldo,0.54\n";
+    var customerJob = json(upload("CUSTOMERS", "saldo-actual.csv", customers.getBytes(StandardCharsets.UTF_8)));
+    mvc.perform(mut(post("/api/v1/imports/" + customerJob.get("id").asText() + "/confirm")))
+        .andExpect(status().isOk());
+    long customerId = customerByCode("HIST1").get("id").asLong();
+
+    var out = new ByteArrayOutputStream();
+    try (var wb = new XSSFWorkbook()) {
+      var sheet = wb.createSheet();
+      String[][] cells = {
+          {"row_id", "customer_code", "type", "amount", "date"},
+          {"hist-1", "HIST1", "SPEND", "7.00", "01/06/2024"},
+          {"hist-2", "HIST1", "TOPUP", "2.00", "02/06/2024"}
+      };
+      for (int i = 0; i < cells.length; i++) {
+        var row = sheet.createRow(i);
+        for (int j = 0; j < cells[i].length; j++) row.createCell(j).setCellValue(cells[i][j]);
+      }
+      wb.write(out);
+    }
+
+    byte[] excel = out.toByteArray();
+    var job = json(mvc.perform(mut(multipart("/api/v1/imports")
+        .file(new MockMultipartFile("file", "historial.xlsx", "application/octet-stream", excel))
+        .param("kind", "MOVEMENT_HISTORY")))
+        .andExpect(status().isCreated()).andReturn());
+    assertThat(job.get("errorRows").asInt()).isZero();
+    assertThat(job.get("preserveBalance").asBoolean()).isTrue();
+    assertThat(customerByCode("HIST1").get("balanceCents").asLong()).isEqualTo(54);
+
+    mvc.perform(mut(post("/api/v1/customers/" + customerId + "/topups"))
+        .header("Idempotency-Key", UUID.randomUUID().toString())
+        .contentType(MediaType.APPLICATION_JSON).content("{\"amountCents\":100}"))
+        .andExpect(status().isCreated());
+
+    String jobId = job.get("id").asText();
+    mvc.perform(mut(post("/api/v1/imports/" + jobId + "/confirm")))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.preserveBalance").value(true));
+    assertThat(customerByCode("HIST1").get("balanceCents").asLong()).isEqualTo(154);
+    assertThat(jdbc.queryForList("SELECT type FROM ledger_entry WHERE import_job_id=? ORDER BY id", String.class, jobId))
+        .containsExactly("ADJUST", "SPEND", "TOPUP");
+    assertThat(jdbc.queryForList("SELECT amount_cents FROM ledger_entry WHERE import_job_id=? ORDER BY id", Long.class, jobId))
+        .containsExactly(500L, -700L, 200L);
+    assertThat(jdbc.queryForList("SELECT balance_after_cents FROM ledger_entry WHERE import_job_id=? ORDER BY id", Long.class, jobId))
+        .containsExactly(654L, -46L, 154L);
+
+    var repeat = upload("MOVEMENTS", "mismo-historial.xlsx", excel);
+    assertThat(repeat.getResponse().getStatus()).isEqualTo(409);
+    assertThat(json(repeat).get("code").asText()).isEqualTo("FILE_ALREADY_IMPORTED");
+  }
+
+  @Test
+  void importMovementsFlagsBalanceOutsideRangeInPreview() throws Exception {
+    createCustomer("MVR1", "Mov Fuera de rango");
+    String csv = """
+        customer_code,type,amount
+        MVR1,SPEND,92233720368547758.07
+        MVR1,SPEND,0.02
+        """;
+    var job = json(upload("MOVEMENTS", "mov-fuera-de-rango.csv", csv.getBytes(StandardCharsets.UTF_8)));
+    assertThat(job.get("errorRows").asInt()).isEqualTo(1);
+    assertThat(job.at("/errors/0/row").asInt()).isEqualTo(3);
+    assertThat(job.at("/errors/0/errors/0/column").asText()).isEqualTo("amount");
+    assertThat(job.at("/errors/0/errors/0/message").asText()).contains("fuera del rango");
+    mvc.perform(mut(post("/api/v1/imports/" + job.get("id").asText() + "/confirm")))
+        .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("IMPORT_HAS_ERRORS"));
+    assertThat(customerByCode("MVR1").get("balanceCents").asLong()).isZero();
+  }
+
+  @Test
+  void importMovementsRejectsBalanceOutsideRangeAfterPreview(
+      @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
+    long customerId = createCustomer("MVR2", "Mov Saldo actualizado");
+    String csv = """
+        customer_code,type,amount
+        MVR2,SPEND,0.01
+        MVR2,SPEND,92233720368547758.07
+        """;
+    var job = json(upload("MOVEMENTS", "mov-saldo-actualizado.csv", csv.getBytes(StandardCharsets.UTF_8)));
+    assertThat(job.get("errorRows").asInt()).isZero();
+    String jobId = job.get("id").asText();
+
+    mvc.perform(mut(post("/api/v1/customers/" + customerId + "/spends"))
+        .header("Idempotency-Key", UUID.randomUUID().toString())
+        .contentType(MediaType.APPLICATION_JSON).content("{\"amountCents\":1}"))
+        .andExpect(status().isCreated());
+
+    mvc.perform(mut(post("/api/v1/imports/" + jobId + "/confirm")))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("BALANCE_OUT_OF_RANGE"));
+    assertThat(customerByCode("MVR2").get("balanceCents").asLong()).isEqualTo(-1);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entry WHERE import_job_id = ?",
+        Integer.class, jobId)).isZero();
   }
 
   @Test

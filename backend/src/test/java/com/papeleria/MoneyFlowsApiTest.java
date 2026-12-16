@@ -133,8 +133,9 @@ class MoneyFlowsApiTest {
     assertThat(balance(id)).isEqualTo(3000);
 
     assertThat(money(id, "refunds", "{\"amountCents\":100}").getResponse().getStatus()).isEqualTo(400);
-    assertThat(money(id, "refunds", "{\"amountCents\":999999,\"note\":\"x\"}").getResponse().getStatus())
-        .isEqualTo(409);
+    var overdrawn = json(money(id, "refunds", "{\"amountCents\":999999,\"note\":\"x\"}"));
+    assertThat(overdrawn.get("balanceAfterCents").asLong()).isEqualTo(-996_999);
+    assertThat(balance(id)).isEqualTo(-996_999);
 
     assertThat(audit("LEDGER_REFUND", refund.get("id").asLong(), "ledger_entry")).isEqualTo(1);
     assertThat(audit("LEDGER_ADJUST", up.get("id").asLong(), "ledger_entry")).isEqualTo(1);
