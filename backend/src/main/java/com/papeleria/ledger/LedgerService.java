@@ -136,7 +136,14 @@ public class LedgerService {
       if (!st.active()) {
         throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "CUSTOMER_INACTIVE", "El cliente está de baja");
       }
-      long next = running.getOrDefault(m.customerId(), st.balance()) + m.signedCents();
+      long balance = running.getOrDefault(m.customerId(), st.balance());
+      long next;
+      try {
+        next = Math.addExact(balance, m.signedCents());
+      } catch (ArithmeticException e) {
+        throw BusinessException.conflict("BALANCE_OUT_OF_RANGE",
+            "El saldo acumulado queda fuera del rango permitido. Revisa los importes y vuelve a subir el fichero");
+      }
       running.put(m.customerId(), next);
       inserts.add(new Object[] {m.customerId(), m.type().name(), m.signedCents(), next, m.key().toString(),
           m.note(), Source.IMPORT.name(), importJobId, actor.login(), actor.name(), m.createdAt()});

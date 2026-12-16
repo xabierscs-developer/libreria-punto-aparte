@@ -210,6 +210,49 @@ class FeaturesIntegrationTest {
   }
 
   @Test
+  void importMovementsFlagsBalanceOutsideRangeInPreview() throws Exception {
+    createCustomer("MVR1", "Mov Fuera de rango");
+    String csv = """
+        customer_code,type,amount
+        MVR1,SPEND,92233720368547758.07
+        MVR1,SPEND,0.02
+        """;
+    var job = json(upload("MOVEMENTS", "mov-fuera-de-rango.csv", csv.getBytes(StandardCharsets.UTF_8)));
+    assertThat(job.get("errorRows").asInt()).isEqualTo(1);
+    assertThat(job.at("/errors/0/row").asInt()).isEqualTo(3);
+    assertThat(job.at("/errors/0/errors/0/column").asText()).isEqualTo("amount");
+    assertThat(job.at("/errors/0/errors/0/message").asText()).contains("fuera del rango");
+    mvc.perform(mut(post("/api/v1/imports/" + job.get("id").asText() + "/confirm")))
+        .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("IMPORT_HAS_ERRORS"));
+    assertThat(customerByCode("MVR1").get("balanceCents").asLong()).isZero();
+  }
+
+  @Test
+  void importMovementsRejectsBalanceOutsideRangeAfterPreview(
+      @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
+    long customerId = createCustomer("MVR2", "Mov Saldo actualizado");
+    String csv = """
+        customer_code,type,amount
+        MVR2,SPEND,0.01
+        MVR2,SPEND,92233720368547758.07
+        """;
+    var job = json(upload("MOVEMENTS", "mov-saldo-actualizado.csv", csv.getBytes(StandardCharsets.UTF_8)));
+    assertThat(job.get("errorRows").asInt()).isZero();
+    String jobId = job.get("id").asText();
+
+    mvc.perform(mut(post("/api/v1/customers/" + customerId + "/spends"))
+        .header("Idempotency-Key", UUID.randomUUID().toString())
+        .contentType(MediaType.APPLICATION_JSON).content("{\"amountCents\":1}"))
+        .andExpect(status().isCreated());
+
+    mvc.perform(mut(post("/api/v1/imports/" + jobId + "/confirm")))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("BALANCE_OUT_OF_RANGE"));
+    assertThat(customerByCode("MVR2").get("balanceCents").asLong()).isEqualTo(-1);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entry WHERE import_job_id = ?",
+        Integer.class, jobId)).isZero();
+  }
+
+  @Test
   void importXlsx() throws Exception {
     var out = new ByteArrayOutputStream();
     try (var wb = new XSSFWorkbook()) {

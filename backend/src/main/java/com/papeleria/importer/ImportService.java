@@ -256,7 +256,7 @@ public class ImportService {
     }
   }
 
-  private record Cust(boolean active) {}
+  private record Cust(boolean active, long balance) {}
 
   private static final DateTimeFormatter MOVEMENT_DATE =
       DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
@@ -270,9 +270,13 @@ public class ImportService {
 
   private void validateMovements(List<RowData> rows) {
     Map<String, Cust> byCode = new HashMap<>();
-    jdbc.query("SELECT code, active FROM customer", rs -> {
-      byCode.put(rs.getString(1), new Cust(rs.getInt(2) == 1));
+    jdbc.query("""
+        SELECT c.code, c.active, b.balance_cents
+          FROM customer c JOIN customer_balance b ON b.customer_id = c.id
+        """, rs -> {
+      byCode.put(rs.getString(1), new Cust(rs.getInt(2) == 1, rs.getLong(3)));
     });
+    Map<String, Long> running = new HashMap<>();
     Set<String> rowIds = new HashSet<>();
     for (RowData r : rows) {
       var v = r.values;
@@ -311,6 +315,15 @@ public class ImportService {
         }
       }
       if (v.get("note").length() > 500) r.err("note", "máximo 500 caracteres");
+      if (r.errors.isEmpty() && cust != null) {
+        long balance = running.getOrDefault(code, cust.balance());
+        long signedCents = type.equals("TOPUP") ? cents : -cents;
+        try {
+          running.put(code, Math.addExact(balance, signedCents));
+        } catch (ArithmeticException e) {
+          r.err("amount", "el saldo acumulado queda fuera del rango permitido");
+        }
+      }
     }
   }
 
