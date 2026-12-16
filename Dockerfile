@@ -1,17 +1,29 @@
 FROM maven:3.9-eclipse-temurin-21 AS backend
 WORKDIR /workspace
+COPY docker/retry-build.sh /usr/local/bin/retry-build
+RUN chmod 755 /usr/local/bin/retry-build
 COPY backend/pom.xml ./pom.xml
 COPY backend/openapi-generator-config.json ./openapi-generator-config.json
 COPY backend/src ./src
-RUN mvn -B package -DskipTests
+# Keep downloads between attempts/builds and retain them in the test image, too.
+RUN --mount=type=cache,target=/maven-cache \
+    retry-build mvn -B -U -Dmaven.repo.local=/maven-cache -Dmaven.wagon.http.retryHandler.count=3 package -DskipTests \
+    && mkdir -p /root/.m2/repository && cp -a /maven-cache/. /root/.m2/repository/
 
 FROM backend AS test
-RUN apt-get update && apt-get install -y --no-install-recommends mysql-client && rm -rf /var/lib/apt/lists/*
+RUN for apt_source in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list; do \
+      [ ! -f "$apt_source" ] || sed -i 's|http://|https://|g' "$apt_source"; \
+    done \
+    && retry-build sh -c 'rm -rf /var/lib/apt/lists/* && apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends mysql-client && rm -rf /var/lib/apt/lists/*'
 CMD ["mvn", "-B", "test"]
 
 FROM eclipse-temurin:21-jre-noble
-RUN apt-get update && apt-get -y upgrade && rm -rf /var/lib/apt/lists/*
-RUN apt-get update && apt-get install -y --no-install-recommends mysql-client curl && rm -rf /var/lib/apt/lists/* \
+COPY docker/retry-build.sh /usr/local/bin/retry-build
+RUN chmod 755 /usr/local/bin/retry-build \
+    && for apt_source in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list; do \
+      [ ! -f "$apt_source" ] || sed -i 's|http://|https://|g' "$apt_source"; \
+    done \
+    && retry-build sh -c 'rm -rf /var/lib/apt/lists/* && apt-get -o Acquire::Retries=3 update && apt-get -y upgrade && apt-get install -y --no-install-recommends mysql-client curl && rm -rf /var/lib/apt/lists/*' \
     && groupadd --gid 10001 papeleria && useradd --uid 10001 --gid 10001 --create-home papeleria \
     && mkdir /backups && chown papeleria:papeleria /backups
 WORKDIR /app
