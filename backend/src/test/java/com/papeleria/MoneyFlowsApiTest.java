@@ -42,9 +42,7 @@ class MoneyFlowsApiTest {
   @BeforeEach
   void setUp() {
     mvc = MockMvcBuilders.webAppContextSetup(ctx)
-        .defaultRequest(get("/").header("Host", "localhost").cookie(new jakarta.servlet.http.Cookie(
-            com.papeleria.operator.OperatorService.COOKIE,
-            ctx.getBean(com.papeleria.operator.OperatorService.class).identify("Operario pruebas").id())))
+        .defaultRequest(get("/").header("Host", "localhost").cookie(TestAccounts.admin(ctx)))
         .addFilters(ctx.getBean(com.papeleria.common.LocalOnlyFilter.class),
             ctx.getBean(com.papeleria.common.ActorFilter.class))
         .build();

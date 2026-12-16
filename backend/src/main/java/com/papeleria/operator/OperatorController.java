@@ -31,13 +31,8 @@ public class OperatorController implements OperatorsApi {
     return ResponseEntity.ok(operator == null ? new Me(null, null, null, true) : identity(operator));
   }
   @Override
-  public ResponseEntity<Me> identifyOperator(IdentifyRequest body) {
-    var operator = operators.identify(body.name());
-    var cookie = ResponseCookie.from(operators.cookieName(), operator.id())
-        .httpOnly(true).secure(request.isSecure()).sameSite("Lax").path("/")
-        .maxAge(Duration.ofDays(365)).build();
-    response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
-    return ResponseEntity.ok(identity(operator));
+  public ResponseEntity<Void> identifyOperator(IdentifyRequest body) {
+    return ResponseEntity.status(410).build();
   }
   private Me identity(OperatorService.Operator operator) {
     return new Me(operator.id(), operator.actor().login(), operator.name(), false);
