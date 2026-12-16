@@ -102,6 +102,23 @@ class MoneyFlowsApiTest {
   }
 
   @Test
+  void deleteCustomerRemovesDebtAndLinkedReversalsAndKeepsAudit() throws Exception {
+    long id = createCustomer("DELETE-ME"), other = createCustomer("KEEP-ME");
+    var entry = json(money(id, "spends", "{\"amountCents\":500}"));
+    mvc.perform(mut(post("/api/v1/ledger/" + entry.get("id").asLong() + "/reversal"))
+        .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"reason\":\"Error\"}")).andExpect(status().isCreated());
+    money(id, "spends", "{\"amountCents\":750}");
+    mvc.perform(mut(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/customers/" + id)))
+        .andExpect(status().isOk());
+    mvc.perform(get("/api/v1/customers/" + id)).andExpect(status().isNotFound());
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entry WHERE customer_id=?", Integer.class, id)).isZero();
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM customer_balance WHERE customer_id=?", Integer.class, id)).isZero();
+    assertThat(balance(other)).isZero();
+    assertThat(audit("CUSTOMER_DELETED", id, "customer")).isEqualTo(1);
+  }
+
+  @Test
   void staleIfMatchReturns409() throws Exception {
     long id = createCustomer("STALE1");
     var c = json(mvc.perform(get("/api/v1/customers/" + id)).andReturn());

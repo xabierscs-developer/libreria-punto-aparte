@@ -268,6 +268,20 @@ public class LedgerService {
     audit.record("LEDGER_DELETED", "ledger_entry", id, old, null, actor);
   }
 
+  public void deleteCustomer(long id, Actor actor) {
+    var customer = jdbc.queryForList("SELECT * FROM customer WHERE id=?", id);
+    if (customer.isEmpty()) throw BusinessException.notFound("Cliente");
+    var entries = jdbc.query("SELECT * FROM ledger_entry WHERE customer_id=? ORDER BY id", MAPPER, id);
+    Long balance = jdbc.queryForObject("SELECT balance_cents FROM customer_balance WHERE customer_id=?", Long.class, id);
+    audit.record("CUSTOMER_DELETED", "customer", id,
+        Map.of("customer", customer.get(0), "balanceCents", balance, "movements", entries), null, actor);
+    // Remove reversals before originals to respect their self-referencing foreign key.
+    jdbc.update("DELETE FROM ledger_entry WHERE customer_id=? AND reverses_entry_id IS NOT NULL", id);
+    jdbc.update("DELETE FROM ledger_entry WHERE customer_id=?", id);
+    jdbc.update("DELETE FROM customer_balance WHERE customer_id=?", id);
+    jdbc.update("DELETE FROM customer WHERE id=?", id);
+  }
+
   public void merge(long source, long target, Actor actor) {
     if (source == target) throw BusinessException.validation("Selecciona un cliente diferente");
     var customers = jdbc.queryForList("SELECT * FROM customer WHERE id IN (?,?)", source, target);

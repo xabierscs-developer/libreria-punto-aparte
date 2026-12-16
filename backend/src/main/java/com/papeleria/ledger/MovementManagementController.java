@@ -20,6 +20,8 @@ public class MovementManagementController {
   }
   @DeleteMapping("/ledger/{id}")
   public void delete(@PathVariable long id) { ledger.delete(id, RequestContext.actor()); }
+  @DeleteMapping("/customers/{id}")
+  public void deleteCustomer(@PathVariable long id) { ledger.deleteCustomer(id, RequestContext.actor()); }
   @PostMapping("/customers/{source}/merge/{target}")
   public void merge(@PathVariable long source, @PathVariable long target) { ledger.merge(source, target, RequestContext.actor()); }
   @PostMapping("/customers/{id}/movements")

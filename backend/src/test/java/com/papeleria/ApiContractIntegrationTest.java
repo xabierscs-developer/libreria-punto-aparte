@@ -46,6 +46,7 @@ class ApiContractIntegrationTest {
     String base = environment.getProperty("openapi.libreraPuntoAparte.base-path", "/api/v1");
     expected.add("PATCH " + base + "/ledger/{id}/type");
     expected.add("DELETE " + base + "/ledger/{id}");
+    expected.add("DELETE " + base + "/customers/{id}");
     expected.add("POST " + base + "/customers/{source}/merge/{target}");
     expected.add("POST " + base + "/customers/{id}/movements");
     var actual = new HashSet<String>();
