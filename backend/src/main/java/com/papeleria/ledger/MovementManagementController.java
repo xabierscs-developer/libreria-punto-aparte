@@ -12,8 +12,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class MovementManagementController implements MovementManagementApi {
   private final LedgerService ledger;
   public MovementManagementController(LedgerService ledger) { this.ledger = ledger; }
+  public record DateInput(@jakarta.validation.constraints.NotBlank String date) {}
   public record TypeInput(@NotNull EntryType type) {}
   public record MovementInput(@NotNull EntryType type, long amountCents, @Size(max=500) String note, String date) {}
+
+  @Override
+  public ResponseEntity<LedgerEntry> correctMovementDate(Long id, DateInput input) {
+    return ResponseEntity.ok(ledger.correctDate(id, input.date(), RequestContext.actor()));
+  }
 
   @Override
   public ResponseEntity<LedgerEntry> correctMovementType(Long id, TypeInput input) {

@@ -80,6 +80,109 @@ class MoneyFlowsApiTest {
         Integer.class, action, entity, String.valueOf(entityId));
   }
 
+  JsonNode dated(long customer, String type, long cents, String date) throws Exception {
+    var response = money(customer, "movements", "{\"type\":\"" + type + "\",\"amountCents\":" + cents
+        + (date == null ? "" : ",\"date\":\"" + date + "\"") + "}");
+    assertThat(response.getResponse().getStatus()).isEqualTo(200);
+    return json(response);
+  }
+
+  @Test
+  void currentTimeAndReplayKeepChronologicalBalancesWithFutureEntries() throws Exception {
+    long customer = createCustomer("DATE-NOW");
+    var future = dated(customer, "TOPUP", 1000, "2099-01-02");
+    UUID key = UUID.randomUUID();
+    var before = java.time.Instant.now().minusSeconds(1);
+    var request = post("/api/v1/customers/" + customer + "/movements");
+    var created = json(mvc.perform(mut(request).header("Idempotency-Key", key.toString())
+        .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"SPEND\",\"amountCents\":100}"))
+        .andExpect(status().isOk()).andReturn());
+    assertThat(java.time.Instant.parse(created.get("createdAt").asText()))
+        .isBetween(before, java.time.Instant.now().plusSeconds(1));
+    assertThat(created.get("balanceAfterCents").asLong()).isEqualTo(-100);
+    assertThat(jdbc.queryForObject("SELECT balance_after_cents FROM ledger_entry WHERE id=?",
+        Long.class, future.get("id").asLong())).isEqualTo(900);
+    var replay = json(mvc.perform(mut(post("/api/v1/customers/" + customer + "/movements"))
+        .header("Idempotency-Key", key.toString()).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"type\":\"SPEND\",\"amountCents\":100}"))
+        .andExpect(status().isOk()).andReturn());
+    assertThat(replay).isEqualTo(created);
+    assertThat(balance(customer)).isEqualTo(900);
+  }
+
+  @Test
+  void correctingDatePreservesLocalTimeReordersBalancesFiltersAndAudits() throws Exception {
+    long customer = createCustomer("DATE-EDIT");
+    var first = dated(customer, "TOPUP", 1000, "2026-01-01T10:38:12.123Z");
+    var second = dated(customer, "SPEND", 100, "2026-02-01T10:00:00.000Z");
+    long id = first.get("id").asLong();
+    var changed = json(mvc.perform(mut(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+        "/api/v1/ledger/" + id + "/date")).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"date\":\"2026-07-01\"}")).andExpect(status().isOk()).andReturn());
+    // 11:38 Madrid in winter stays 11:38 Madrid in summer (UTC offset changes).
+    assertThat(changed.get("createdAt").asText()).isEqualTo("2026-07-01T09:38:12.123Z");
+    assertThat(changed.get("balanceAfterCents").asLong()).isEqualTo(900);
+    assertThat(changed.get("actor")).isEqualTo(first.get("actor"));
+    assertThat(changed.get("amountCents")).isEqualTo(first.get("amountCents"));
+    assertThat(balance(customer)).isEqualTo(900);
+    assertThat(jdbc.queryForObject("SELECT balance_after_cents FROM ledger_entry WHERE id=?",
+        Long.class, second.get("id").asLong())).isEqualTo(-100);
+    assertThat(jdbc.queryForObject("SELECT last_entry_at FROM customer_balance WHERE customer_id=?",
+        String.class, customer)).isEqualTo(changed.get("createdAt").asText());
+    assertThat(audit("LEDGER_DATE_CORRECTED", id, "ledger_entry")).isEqualTo(1);
+    var ledger = json(mvc.perform(get("/api/v1/ledger").param("customerId", "" + customer))
+        .andExpect(status().isOk()).andReturn());
+    assertThat(ledger.get("items").get(0).get("id").asLong()).isEqualTo(id);
+    mvc.perform(get("/api/v1/ledger").param("customerId", "" + customer).param("from", "2026-01-01")
+        .param("to", "2026-01-31")).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    mvc.perform(get("/api/v1/ledger").param("customerId", "" + customer).param("from", "2026-07-01")
+        .param("to", "2026-07-01").param("type", "TOPUP").param("min", "1000")
+        .param("max", "1000").param("actor", first.get("actorLogin").asText()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.totals.inCents").value(1000));
+    for (String date : new String[] {"2026-02-30", "", "0000-01-01", "2026-07-01T10:00:00Z"}) {
+      mvc.perform(mut(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+          "/api/v1/ledger/" + id + "/date")).contentType(MediaType.APPLICATION_JSON)
+          .content("{\"date\":\"" + date + "\"}")).andExpect(status().is4xxClientError());
+    }
+    assertThat(audit("LEDGER_DATE_CORRECTED", id, "ledger_entry")).isEqualTo(1);
+    mvc.perform(mut(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+        "/api/v1/ledger/" + id + "/date")).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"date\":\"2026-07-01\"}")).andExpect(status().isOk());
+    assertThat(audit("LEDGER_DATE_CORRECTED", id, "ledger_entry")).isEqualTo(1);
+  }
+
+  @Test
+  void dateEditKeepsOffsetDuringAutumnOverlapAndResolvesSpringGap() throws Exception {
+    long customer = createCustomer("DATE-DST");
+    var entry = dated(customer, "TOPUP", 1000, "2026-10-25T01:30:00.000Z");
+    long id = entry.get("id").asLong();
+    var same = json(mvc.perform(mut(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+        "/api/v1/ledger/" + id + "/date")).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"date\":\"2026-10-25\"}")).andExpect(status().isOk()).andReturn());
+    assertThat(same.get("createdAt")).isEqualTo(entry.get("createdAt"));
+    assertThat(audit("LEDGER_DATE_CORRECTED", id, "ledger_entry")).isZero();
+    var gap = json(mvc.perform(mut(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+        "/api/v1/ledger/" + id + "/date")).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"date\":\"2026-03-29\"}")).andExpect(status().isOk()).andReturn());
+    assertThat(gap.get("createdAt").asText()).isEqualTo("2026-03-29T01:30:00.000Z");
+  }
+
+  @Test
+  void cannotEditDateOfReversedMovementOrItsReversal() throws Exception {
+    long customer = createCustomer("DATE-REV");
+    var entry = dated(customer, "TOPUP", 1000, null);
+    var reversal = json(mvc.perform(mut(post("/api/v1/ledger/" + entry.get("id").asLong() + "/reversal"))
+        .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"reason\":\"Prueba\"}")).andExpect(status().isCreated()).andReturn());
+    for (var item : new JsonNode[] {entry, reversal}) {
+      mvc.perform(mut(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+          "/api/v1/ledger/" + item.get("id").asLong() + "/date")).contentType(MediaType.APPLICATION_JSON)
+          .content("{\"date\":\"2026-01-01\"}"))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LINKED_REVERSAL"));
+    }
+  }
+
   @Test
   void managementRoutesCorrectDeleteMergeAndReportDebt() throws Exception {
     long source = createCustomer("MERGE-SRC"), target = createCustomer("MERGE-DST");
