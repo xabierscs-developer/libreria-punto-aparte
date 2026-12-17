@@ -61,6 +61,7 @@ public class LedgerController implements LedgerApi {
 
   @Override
   public ResponseEntity<LedgerQueries.Result> listLedger(Long customerId,
+                                   String customerName,
                                    String from,
                                    String to,
                                    EntryType type,
@@ -69,7 +70,7 @@ public class LedgerController implements LedgerApi {
                                    String actor,
                                    Integer page,
                                    Integer size) {
-    return ResponseEntity.ok(queries.search(new LedgerQueries.Filter(customerId, TimeRange.from(from), TimeRange.to(to),
+    return ResponseEntity.ok(queries.search(new LedgerQueries.Filter(customerId, customerName, TimeRange.from(from), TimeRange.to(to),
         type, min, max, actor), page, size));
   }
 
