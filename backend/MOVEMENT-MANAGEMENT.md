@@ -6,6 +6,7 @@ Operaciones definidas en el contrato OpenAPI de app-hub fijado en pom.xml; las r
 | --- | --- | --- | --- |
 | POST | /customers/{id}/movements | type, amountCents, note, date | LedgerEntry |
 | PATCH | /ledger/{id}/type | type | LedgerEntry |
+| PATCH | /ledger/{id}/date | date (YYYY-MM-DD) | LedgerEntry |
 | DELETE | /ledger/{id} | — | Sin contenido |
 | DELETE | /customers/{id} | — | Sin contenido |
 | POST | /customers/{source}/merge/{target} | — | Sin contenido |
@@ -23,3 +24,5 @@ Desplegar el backend y su migración antes de la SPA. No requiere convertir tipo
 El borrado independiente elimina cliente, saldo y todos sus movimientos (anulaciones primero para respetar sus vínculos). Conserva una instantánea del cliente, saldo y movimientos en CUSTOMER_DELETED dentro de la auditoría inmutable. La SPA exige confirmación mostrando nombre, saldo y número de movimientos.
 
 Importaciones: saldo inicial positivo, cero o negativo; movimientos con importes positivos o negativos. Un importe negativo se normaliza a SPEND con su magnitud absoluta para evitar una doble negación. INGRESO/INGRESOS y GASTO/GASTOS son alias de TOPUP y SPEND. Se admiten coma o punto decimal, signo +/−, moneda €, formato contable entre paréntesis y miles con ambos separadores cuando el formato sea inequívoco. Se mantienen los céntimos exactos y el rechazo de formatos ambiguos o fuera de rango. Las filas con importe cero se aceptan y conservan en el job, sin generar asientos sin efecto.
+
+La edición de fecha conserva la hora local de Madrid y recalcula todo el historial, incluido el último movimiento. Registra valores anteriores y nuevos en LEDGER_DATE_CORRECTED. En los cambios de horario se aplica la resolución de Europe/Madrid de Java (adelanto al siguiente horario válido en el salto de primavera). La SPA omite la fecha en altas de hoy para conservar el instante real del servidor; permite corregir el día desde la propia celda de las tablas.

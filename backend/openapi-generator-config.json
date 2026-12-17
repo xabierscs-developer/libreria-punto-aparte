@@ -22,7 +22,8 @@
     "ImportJob": "com.papeleria.importer.ImportController.ImportResponse",
     "DashboardSummary": "com.papeleria.dashboard.DashboardController.DashboardResponse",
     "MovementTypeInput": "com.papeleria.ledger.MovementManagementController.TypeInput",
-    "DatedMovementInput": "com.papeleria.ledger.MovementManagementController.MovementInput"
+    "DatedMovementInput": "com.papeleria.ledger.MovementManagementController.MovementInput",
+    "MovementDateInput": "com.papeleria.ledger.MovementManagementController.DateInput"
   },
   "additionalProperties": {
     "interfaceOnly": true,
