@@ -59,6 +59,7 @@ public class ExportController implements ExportsApi {
   @Override
   public ResponseEntity<org.springframework.core.io.Resource> exportData(String file,
                      Long customerId,
+                     String customerName,
                      String from,
                      String to,
                      EntryType type,
@@ -75,7 +76,7 @@ public class ExportController implements ExportsApi {
     switch (name) {
       case "customers" -> writeCustomers(fmt, "clientes-" + stamp, res);
       case "ledger" -> writeLedger(fmt, "movimientos-" + stamp, res, new LedgerQueries.Filter(
-          customerId, TimeRange.from(from), TimeRange.to(to), type, min, max, actor));
+          customerId, customerName, TimeRange.from(from), TimeRange.to(to), type, min, max, actor));
       case "audit" -> writeAudit(fmt, "auditoria-" + stamp, res, new AuditQueries.Filter(
           entity, id, actor, TimeRange.from(from), TimeRange.to(to)));
       default -> throw BusinessException.notFound("Exportación");

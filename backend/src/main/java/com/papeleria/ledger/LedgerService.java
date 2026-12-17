@@ -30,13 +30,17 @@ public class LedgerService {
 
   public record Result(LedgerEntry entry, boolean replay) {}
 
-  static final RowMapper<LedgerEntry> MAPPER = (rs, i) -> new LedgerEntry(
-      rs.getLong("id"), rs.getLong("customer_id"), EntryType.valueOf(rs.getString("type")),
-      rs.getLong("amount_cents"), rs.getLong("balance_after_cents"),
-      rs.getObject("reverses_entry_id") == null ? null : rs.getLong("reverses_entry_id"),
-      rs.getString("note"), Source.valueOf(rs.getString("source")),
-      rs.getString("actor_name"), rs.getString("actor_login"), rs.getString("created_at"),
-      rs.getString("idempotency_key"));
+  static final RowMapper<LedgerEntry> MAPPER = (rs, i) -> mapEntry(rs, null);
+
+  static LedgerEntry mapEntry(java.sql.ResultSet rs, String customerName) throws java.sql.SQLException {
+    return new LedgerEntry(
+        rs.getLong("id"), rs.getLong("customer_id"), EntryType.valueOf(rs.getString("type")),
+        rs.getLong("amount_cents"), rs.getLong("balance_after_cents"),
+        rs.getObject("reverses_entry_id") == null ? null : rs.getLong("reverses_entry_id"),
+        rs.getString("note"), Source.valueOf(rs.getString("source")),
+        rs.getString("actor_name"), rs.getString("actor_login"), rs.getString("created_at"),
+        rs.getString("idempotency_key"), customerName);
+  }
 
   @Transactional
   public Result apply(Cmd c, Actor actor) {

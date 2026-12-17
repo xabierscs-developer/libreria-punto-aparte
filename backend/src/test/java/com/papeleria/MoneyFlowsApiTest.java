@@ -88,6 +88,25 @@ class MoneyFlowsApiTest {
   }
 
   @Test
+  void ledgerAndExportFilterByLiteralCustomerName() throws Exception {
+    long match = createCustomer("Mónica_1");
+    long other = createCustomer("MonicaX1");
+    dated(match, "TOPUP", 500, null);
+    dated(other, "TOPUP", 200, null);
+
+    var ledger = json(mvc.perform(get("/api/v1/ledger").param("customerName", " MONICA_ "))
+        .andExpect(status().isOk()).andReturn());
+    assertThat(ledger.get("total").asLong()).isEqualTo(1);
+    assertThat(ledger.get("totals").get("inCents").asLong()).isEqualTo(500);
+    assertThat(ledger.get("items").get(0).get("customerId").asLong()).isEqualTo(match);
+    assertThat(ledger.get("items").get(0).get("customerName").asText()).isEqualTo("Cliente Mónica_1");
+
+    var csv = mvc.perform(get("/api/v1/exports/ledger.csv").param("customerName", "MONICA_"))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    assertThat(csv).contains("Cliente Mónica_1").doesNotContain("Cliente MonicaX1");
+  }
+
+  @Test
   void currentTimeAndReplayKeepChronologicalBalancesWithFutureEntries() throws Exception {
     long customer = createCustomer("DATE-NOW");
     var future = dated(customer, "TOPUP", 1000, "2099-01-02");
