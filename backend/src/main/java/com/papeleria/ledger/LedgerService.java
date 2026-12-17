@@ -254,6 +254,31 @@ public class LedgerService {
     return updated;
   }
 
+  public LedgerEntry correctDate(long id, String date, Actor actor) {
+    var old = findById(id);
+    requireEditable(old);
+    String timestamp;
+    try {
+      if (date == null || !date.matches("\\d{4}-\\d{2}-\\d{2}"))
+        throw new java.time.DateTimeException("Fecha requerida");
+      var day = java.time.LocalDate.parse(date);
+      if (day.getYear() < 1) throw new java.time.DateTimeException("Año no válido");
+      var original = java.time.Instant.parse(old.createdAt())
+          .atZone(com.papeleria.common.TimeRange.ZONE);
+      timestamp = com.papeleria.common.TimeRange.format(java.time.ZonedDateTime.ofLocal(
+          day.atTime(original.toLocalTime()), com.papeleria.common.TimeRange.ZONE,
+          original.getOffset()).toInstant());
+    } catch (java.time.DateTimeException e) {
+      throw BusinessException.validation("Fecha no válida");
+    }
+    if (timestamp.equals(old.createdAt())) return old;
+    jdbc.update("UPDATE ledger_entry SET created_at=? WHERE id=?", timestamp, id);
+    recalculate(old.customerId());
+    var updated = findById(id);
+    audit.record("LEDGER_DATE_CORRECTED", "ledger_entry", id, old, updated, actor);
+    return updated;
+  }
+
   private void requireEditable(LedgerEntry entry) {
     if (entry.type() == EntryType.REVERSAL || jdbc.queryForObject(
         "SELECT COUNT(*) FROM ledger_entry WHERE reverses_entry_id=?", Integer.class, entry.id()) > 0)
@@ -308,9 +333,9 @@ public class LedgerService {
       throw BusinessException.conflict("IDEMPOTENCY_CONFLICT", "La clave ya se utilizó con otra fecha");
     if (!result.replay() && timestamp != null) {
       jdbc.update("UPDATE ledger_entry SET created_at=? WHERE id=?", timestamp, result.entry().id());
-      recalculate(customerId);
       audit.record("LEDGER_DATE_SET", "ledger_entry", result.entry().id(), null, Map.of("createdAt", timestamp), actor);
     }
+    if (!result.replay()) recalculate(customerId);
     return new Result(findById(result.entry().id()), result.replay());
   }
 
