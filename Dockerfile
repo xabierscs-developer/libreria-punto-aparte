@@ -18,12 +18,17 @@ RUN for apt_source in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /e
 CMD ["mvn", "-B", "test"]
 
 FROM eclipse-temurin:21-jre-noble
+# Minimum Ubuntu shadow version fixing CVE-2026-150246. Bumping this also
+# invalidates the cached upgrade layer when a new security fix is required.
+ARG SHADOW_MIN_VERSION=1:4.13+dfsg1-4ubuntu3.4
 COPY docker/retry-build.sh /usr/local/bin/retry-build
 RUN chmod 755 /usr/local/bin/retry-build \
     && for apt_source in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list; do \
       [ ! -f "$apt_source" ] || sed -i 's|http://|https://|g' "$apt_source"; \
     done \
-    && retry-build sh -c 'rm -rf /var/lib/apt/lists/* && apt-get -o Acquire::Retries=3 update && apt-get -y upgrade && apt-get install -y --no-install-recommends mysql-client curl && rm -rf /var/lib/apt/lists/*' \
+    && retry-build sh -c 'rm -rf /var/lib/apt/lists/* && apt-get -o Acquire::Retries=3 update && apt-get -y upgrade && apt-get install -y --no-install-recommends mysql-client curl login passwd && rm -rf /var/lib/apt/lists/*' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login)" ge "$SHADOW_MIN_VERSION" \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge "$SHADOW_MIN_VERSION" \
     && groupadd --gid 10001 papeleria && useradd --uid 10001 --gid 10001 --create-home papeleria \
     && mkdir /backups && chown papeleria:papeleria /backups
 WORKDIR /app
